@@ -729,6 +729,9 @@ func pullReqOperations(reflector *openapi3.Reflector) {
 
 	reviewerAdd := openapi3.Operation{}
 	reviewerAdd.WithTags("pullreq")
+	reviewerAdd.WithDescription("Adds a reviewer to the pull request. If the reviewer already submitted a review, " +
+		"the review is re-requested: an approval or a plain review is reset to pending, a change request is kept " +
+		"and the reviewer is only notified.")
 	reviewerAdd.WithMapOfAnything(map[string]any{"operationId": "reviewerAddPullReq"})
 	_ = reflector.SetRequest(&reviewerAdd, new(reviewerAddPullReqRequest), http.MethodPut)
 	_ = reflector.SetJSONResponse(&reviewerAdd, new(types.PullReqReviewer), http.StatusOK)

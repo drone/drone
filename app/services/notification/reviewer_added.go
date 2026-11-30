@@ -77,6 +77,9 @@ type ReviewerAddedPayload struct {
 	Reviewer *types.PrincipalInfo
 	// Reason is how the reviewer was added, incl. via-group; empty = generic.
 	Reason ReviewerAddedReason
+	// IsReReview means review was re-requested from a reviewer who had already submitted one.
+	// The email then says so, whatever the Reason is.
+	IsReReview bool
 }
 
 func (s *Service) notifyReviewerAdded(
@@ -127,8 +130,9 @@ func (s *Service) processReviewerAddedEvent(
 	recipients := reviewerAddedRecipients(base.Author, reviewerPrincipal, event.Payload.PrincipalID)
 
 	return &ReviewerAddedPayload{
-		Base:     base,
-		Reviewer: reviewerPrincipal,
+		Base:       base,
+		Reviewer:   reviewerPrincipal,
+		IsReReview: event.Payload.IsReReview,
 	}, recipients, nil
 }
 

@@ -243,6 +243,31 @@ func NewWithReviewerStores(
 	}
 }
 
+// NewWithReviewerAddStores builds a Service exposing only the dependencies of AddReviewer and ReRequestReviewer.
+// It is meant for tests in other packages that need to exercise adding or re-requesting a reviewer
+// without constructing the full Service via New.
+func NewWithReviewerAddStores(
+	tx dbtx.Transactor,
+	authorizer authz.Authorizer,
+	principalStore store.PrincipalStore,
+	pullreqStore store.PullReqStore,
+	activityStore store.PullReqActivityStore,
+	reviewerStore store.PullReqReviewerStore,
+	reviewerSuggestionStore store.PullReqReviewerSuggestionStore,
+	userGroupReviewerStore store.UserGroupReviewerStore,
+) *Service {
+	return &Service{
+		tx:                      tx,
+		authorizer:              authorizer,
+		principalStore:          principalStore,
+		pullreqStore:            pullreqStore,
+		activityStore:           activityStore,
+		reviewerStore:           reviewerStore,
+		reviewerSuggestionStore: reviewerSuggestionStore,
+		userGroupReviewerStore:  userGroupReviewerStore,
+	}
+}
+
 // createRPCSystemReferencesWriteParams creates base write parameters for write operations.
 func createRPCSystemReferencesWriteParams(
 	ctx context.Context,

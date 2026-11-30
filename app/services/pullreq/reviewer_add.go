@@ -288,6 +288,170 @@ func (s *Service) AddReviewer(
 	return reviewer, true, nil
 }
 
+// ReRequestOutcome is what ReRequestReviewer did.
+type ReRequestOutcome int
+
+const (
+	// ReRequestOutcomeNone means nothing was done or recorded: the reviewer is already pending, somebody else got
+	// there first, or a change request reviewer was already notified for the current commit.
+	ReRequestOutcomeNone ReRequestOutcome = iota
+	// ReRequestOutcomeReset means an approval or a plain review was reset to pending.
+	ReRequestOutcomeReset
+	// ReRequestOutcomeNotified means the reviewer requested changes, so the change request was kept
+	// and the reviewer was only notified.
+	ReRequestOutcomeNotified
+)
+
+// ReRequestReviewer re-requests the submitted review of an existing reviewer. An approval or a plain review is
+// reset to pending. A change request is kept and the reviewer is only notified. The caller checks the permissions.
+func (s *Service) ReRequestReviewer(
+	ctx context.Context,
+	principal *types.Principal,
+	pr *types.PullReq,
+	reviewer *types.PullReqReviewer,
+) (ReRequestOutcome, error) {
+	if pr.Merged != nil {
+		return ReRequestOutcomeNone, usererror.BadRequest("Can't request review for merged pull request")
+	}
+
+	if reviewer.ReviewDecision == enum.PullReqReviewDecisionChangeReq {
+		return s.notifyChangeRequestReviewer(ctx, principal, pr, reviewer), nil
+	}
+
+	previousDecision := reviewer.ReviewDecision
+	previousSHA := reviewer.SHA
+
+	// The store only resets an approval or a plain review, so a change request that landed after the reviewer
+	// was loaded is left alone, and then nothing is reset or reported.
+	reset, err := s.reviewerStore.ResetDecision(ctx, pr.ID, reviewer.PrincipalID)
+	if err != nil {
+		return ReRequestOutcomeNone, fmt.Errorf("failed to reset reviewer decision: %w", err)
+	}
+
+	if !reset {
+		return ReRequestOutcomeNone, nil
+	}
+
+	reviewer.ReviewDecision = enum.PullReqReviewDecisionPending
+	reviewer.SHA = ""
+	reviewer.LatestReviewID = nil
+	reviewer.Updated = time.Now().UnixMilli()
+
+	payload := &types.PullRequestActivityPayloadReviewerReRequest{
+		CommitSHA:   previousSHA,
+		Decision:    previousDecision,
+		PrincipalID: reviewer.PrincipalID,
+		SourceSHA:   pr.SourceSHA,
+	}
+
+	// The reset is done, so a failure to write the entry is not worth failing the request for.
+	s.writeReRequestActivity(ctx, principal, pr, payload)
+
+	return ReRequestOutcomeReset, nil
+}
+
+// notifyChangeRequestReviewer records that the review of a reviewer who requested changes was re-requested,
+// without touching the change request itself.
+func (s *Service) notifyChangeRequestReviewer(
+	ctx context.Context,
+	principal *types.Principal,
+	pr *types.PullReq,
+	reviewer *types.PullReqReviewer,
+) ReRequestOutcome {
+	if s.alreadyNotifiedReviewer(ctx, pr, reviewer) {
+		return ReRequestOutcomeNone
+	}
+
+	payload := &types.PullRequestActivityPayloadReviewerReRequest{
+		CommitSHA:   reviewer.SHA,
+		Decision:    reviewer.ReviewDecision,
+		PrincipalID: reviewer.PrincipalID,
+		SourceSHA:   pr.SourceSHA,
+	}
+
+	s.writeReRequestActivity(ctx, principal, pr, payload)
+
+	return ReRequestOutcomeNotified
+}
+
+// writeReRequestActivity writes the timeline entry of a re-request. A failure is logged and not returned, because
+// the state change and the mail are what matter, and the entry is only the record of them.
+func (s *Service) writeReRequestActivity(
+	ctx context.Context,
+	principal *types.Principal,
+	pr *types.PullReq,
+	payload *types.PullRequestActivityPayloadReviewerReRequest,
+) {
+	err := func() error {
+		metadata := &types.PullReqActivityMetadata{
+			Mentions: &types.PullReqActivityMentionsMetadata{IDs: []int64{payload.PrincipalID}},
+		}
+
+		updatedPR, updateErr := s.pullreqStore.UpdateActivitySeq(ctx, pr)
+		if updateErr != nil {
+			return fmt.Errorf("failed to increment pull request activity sequence: %w", updateErr)
+		}
+
+		_, createErr := s.activityStore.CreateWithPayload(ctx, updatedPR, principal.ID, payload, metadata)
+		if createErr != nil {
+			return fmt.Errorf("failed to create pull request activity: %w", createErr)
+		}
+
+		return nil
+	}()
+	if err != nil {
+		log.Ctx(ctx).Err(err).Msg("failed to write pull request activity after re-requesting a review")
+	}
+}
+
+// alreadyNotifiedReviewer reports whether a reviewer who requested changes was already notified about a re-request
+// for the current head commit of the pull request, and their review has not changed since. That is the case when the
+// latest re-request entry of the reviewer on the timeline is such a notification, and not a reset.
+//
+// This is a best effort guard against repeated mails: if the timeline can't be read, the reviewer is not reported
+// as already notified, so the mail goes out.
+func (s *Service) alreadyNotifiedReviewer(
+	ctx context.Context,
+	pr *types.PullReq,
+	reviewer *types.PullReqReviewer,
+) bool {
+	activities, err := s.activityStore.List(ctx, pr.ID, &types.PullReqActivityFilter{
+		Types: []enum.PullReqActivityType{enum.PullReqActivityTypeReviewerReRequest},
+	})
+	if err != nil {
+		log.Ctx(ctx).Warn().Err(err).Msg("failed to list re-request entries, not skipping the re-request")
+		return false
+	}
+
+	// Entries are in timeline order, so the last one that names the reviewer wins.
+	var latest *types.PullRequestActivityPayloadReviewerReRequest
+	var latestCreated int64
+
+	for _, activity := range activities {
+		payload, payloadErr := activity.GetPayload()
+		if payloadErr != nil {
+			continue
+		}
+
+		p, ok := payload.(*types.PullRequestActivityPayloadReviewerReRequest)
+		if !ok || p.PrincipalID != reviewer.PrincipalID {
+			continue
+		}
+
+		latest = p
+		latestCreated = activity.Created
+	}
+
+	if latest == nil {
+		return false
+	}
+
+	// The review changing after the entry means it is a new change request, which is worth a new notification.
+	return latest.Decision == enum.PullReqReviewDecisionChangeReq &&
+		latest.SourceSHA == pr.SourceSHA &&
+		latestCreated >= reviewer.Updated
+}
+
 // NewPullReqReviewer creates new pull request reviewer object.
 func NewPullReqReviewer(
 	pullReq *types.PullReq,

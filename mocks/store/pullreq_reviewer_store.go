@@ -40,6 +40,11 @@ func (m *PullReqReviewerStore) Update(_ context.Context, reviewer *types.PullReq
 	return m.Called(reviewer).Error(0)
 }
 
+func (m *PullReqReviewerStore) ResetDecision(_ context.Context, prID, principalID int64) (bool, error) {
+	args := m.Called(prID, principalID)
+	return args.Bool(0), args.Error(1)
+}
+
 func (m *PullReqReviewerStore) Delete(_ context.Context, prID, principalID int64) error {
 	return m.Called(prID, principalID).Error(0)
 }

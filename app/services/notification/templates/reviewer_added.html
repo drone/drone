@@ -5,7 +5,9 @@
 </head>
 <body>
 <p>
-  {{if eq .Reason "usergroup_code_owners"}}
+  {{if .IsReReview}}
+    A review was re-requested from <b>@{{.Reviewer.DisplayName}}</b> for the Pull request: <b>#{{.Base.PullReq.Number}}:{{.Base.PullReq.Title}}</b>
+  {{else if eq .Reason "usergroup_code_owners"}}
     <b>@{{.Reviewer.DisplayName}}</b> was added as a reviewer as a member of a code owner group for the Pull request: <b>#{{.Base.PullReq.Number}}:{{.Base.PullReq.Title}}</b>
   {{else if eq .Reason "usergroup_default"}}
     <b>@{{.Reviewer.DisplayName}}</b> was added as a reviewer as a member of a default reviewer group for the Pull request: <b>#{{.Base.PullReq.Number}}:{{.Base.PullReq.Title}}</b>

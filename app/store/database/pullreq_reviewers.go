@@ -171,6 +171,43 @@ func (s *PullReqReviewerStore) Update(ctx context.Context, v *types.PullReqRevie
 	return nil
 }
 
+// ResetDecision sets an approval or a plain review back to pending. A change request is never reset.
+// It returns true only if this call changed the row.
+func (s *PullReqReviewerStore) ResetDecision(ctx context.Context, prID, principalID int64) (bool, error) {
+	const sqlQuery = `
+	UPDATE pullreq_reviewers
+	SET
+		 pullreq_reviewer_updated = $1
+		,pullreq_reviewer_review_decision = $2
+		,pullreq_reviewer_sha = ''
+		,pullreq_reviewer_latest_review_id = NULL
+	WHERE pullreq_reviewer_pullreq_id = $3 AND
+	      pullreq_reviewer_principal_id = $4 AND
+	      pullreq_reviewer_review_decision <> $5 AND
+	      pullreq_reviewer_review_decision <> $6`
+
+	db := dbtx.GetAccessor(ctx, s.db)
+
+	result, err := db.ExecContext(ctx, sqlQuery,
+		time.Now().UnixMilli(),
+		enum.PullReqReviewDecisionPending,
+		prID,
+		principalID,
+		enum.PullReqReviewDecisionPending,
+		enum.PullReqReviewDecisionChangeReq,
+	)
+	if err != nil {
+		return false, database.ProcessSQLErrorf(ctx, err, "Failed to reset pull request reviewer decision")
+	}
+
+	count, err := result.RowsAffected()
+	if err != nil {
+		return false, database.ProcessSQLErrorf(ctx, err, "Failed to get number of reset pull request reviewers")
+	}
+
+	return count > 0, nil
+}
+
 // Delete deletes the pull request reviewer.
 func (s *PullReqReviewerStore) Delete(ctx context.Context, prID, reviewerID int64) error {
 	const sqlQuery = `

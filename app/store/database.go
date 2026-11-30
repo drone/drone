@@ -637,6 +637,13 @@ type (
 		// Update updates the pull request reviewer.
 		Update(ctx context.Context, v *types.PullReqReviewer) error
 
+		// ResetDecision sets an approval or a plain review back to pending and clears the
+		// reviewed SHA and the latest review reference. It's a single conditional update:
+		// the returned bool is true only if this call changed the row, and false if the
+		// reviewer is missing, already pending, or has requested changes: a change request
+		// is never reset. Review history is left untouched.
+		ResetDecision(ctx context.Context, prID, principalID int64) (bool, error)
+
 		// Delete the Pull request reviewer
 		Delete(ctx context.Context, prID, principalID int64) error
 

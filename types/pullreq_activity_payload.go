@@ -63,6 +63,7 @@ var allPullReqActivityPayloads = func(
 	func() PullReqActivityPayload { return &PullRequestActivityPayloadUserGroupReviewerAdd{} },
 	func() PullReqActivityPayload { return &PullRequestActivityPayloadReviewerDelete{} },
 	func() PullReqActivityPayload { return &PullRequestActivityPayloadUserGroupReviewerDelete{} },
+	func() PullReqActivityPayload { return &PullRequestActivityPayloadReviewerReRequest{} },
 	func() PullReqActivityPayload { return &PullRequestActivityPayloadBranchUpdate{} },
 	func() PullReqActivityPayload { return &PullRequestActivityPayloadBranchDelete{} },
 	func() PullReqActivityPayload { return &PullRequestActivityPayloadBranchRestore{} },
@@ -181,6 +182,23 @@ type PullRequestActivityPayloadUserGroupReviewerDelete struct {
 
 func (a *PullRequestActivityPayloadUserGroupReviewerDelete) ActivityType() enum.PullReqActivityType {
 	return enum.PullReqActivityTypeUserGroupReviewerDelete
+}
+
+// PullRequestActivityPayloadReviewerReRequest records that the review of a reviewer was re-requested.
+// Decision and CommitSHA describe the review that was re-requested, not the new state.
+//
+// An approval or a plain review is reset to pending. A change request is kept and keeps blocking the merge:
+// the reviewer is only notified, which is why an entry with the decision changes requested did not change any state.
+// SourceSHA is the head commit of the pull request when it was re-requested.
+type PullRequestActivityPayloadReviewerReRequest struct {
+	CommitSHA   string                     `json:"commit_sha"`
+	Decision    enum.PullReqReviewDecision `json:"decision"`
+	PrincipalID int64                      `json:"principal_id"`
+	SourceSHA   string                     `json:"source_sha,omitempty"`
+}
+
+func (a *PullRequestActivityPayloadReviewerReRequest) ActivityType() enum.PullReqActivityType {
+	return enum.PullReqActivityTypeReviewerReRequest
 }
 
 type PullRequestActivityPayloadBranchUpdate struct {

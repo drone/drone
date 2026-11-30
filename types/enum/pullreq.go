@@ -109,6 +109,7 @@ const (
 	PullReqActivityTypeUserGroupReviewerAdd            PullReqActivityType = "user-group-reviewer-add"
 	PullReqActivityTypeReviewerDelete                  PullReqActivityType = "reviewer-delete"
 	PullReqActivityTypeUserGroupReviewerDelete         PullReqActivityType = "user-group-reviewer-delete"
+	PullReqActivityTypeReviewerReRequest               PullReqActivityType = "reviewer-re-request"
 	PullReqActivityTypeBranchUpdate                    PullReqActivityType = "branch-update"
 	PullReqActivityTypeBranchDelete                    PullReqActivityType = "branch-delete"
 	PullReqActivityTypeBranchRestore                   PullReqActivityType = "branch-restore"
@@ -133,6 +134,7 @@ var pullReqActivityTypes = sortEnum([]PullReqActivityType{
 	PullReqActivityTypeUserGroupReviewerAdd,
 	PullReqActivityTypeReviewerDelete,
 	PullReqActivityTypeUserGroupReviewerDelete,
+	PullReqActivityTypeReviewerReRequest,
 	PullReqActivityTypeBranchUpdate,
 	PullReqActivityTypeBranchDelete,
 	PullReqActivityTypeBranchRestore,

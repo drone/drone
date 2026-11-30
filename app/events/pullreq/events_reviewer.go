@@ -33,6 +33,7 @@ const (
 type ReviewerAddedPayload struct {
 	Base
 	ReviewerID int64 `json:"reviewer_id"`
+	IsReReview bool  `json:"is_re_review,omitempty"`
 }
 
 type ReviewerRemovedPayload struct {
