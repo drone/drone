@@ -19,6 +19,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -378,5 +379,137 @@ func TestLoadRepositoryFromProvider_Harness_InvalidSlug(t *testing.T) {
 
 	if _, _, err := imp.LoadRepositoryFromProvider(context.Background(), provider, "sample-repo"); err == nil {
 		t.Fatal("Expected error for slug missing account scope, got nil")
+	}
+}
+
+func TestLoadRepositoryFromProvider_RateLimit(t *testing.T) {
+	tests := []struct {
+		name       string
+		status     int
+		headers    map[string]string
+		password   string
+		wantMsg    string
+		notWantMsg string
+	}{
+		{
+			name:    "anonymous primary limit",
+			status:  http.StatusForbidden,
+			headers: map[string]string{"X-RateLimit-Limit": "60", "X-RateLimit-Remaining": "0"},
+			wantMsg: "Rate limit exceeded at github. Provide an access token to import, or try again later.",
+		},
+		{
+			name:       "token primary limit",
+			status:     http.StatusForbidden,
+			headers:    map[string]string{"X-RateLimit-Limit": "5000", "X-RateLimit-Remaining": "0"},
+			password:   "tok",
+			wantMsg:    "Rate limit exceeded at github. Try again later.",
+			notWantMsg: "Provide an access token",
+		},
+		{
+			name:     "secondary limit",
+			status:   http.StatusForbidden,
+			headers:  map[string]string{"Retry-After": "60", "X-RateLimit-Limit": "5000", "X-RateLimit-Remaining": "10"},
+			password: "tok",
+			wantMsg:  "Rate limit exceeded at github.",
+		},
+		{
+			name:    "too many requests",
+			status:  http.StatusTooManyRequests,
+			wantMsg: "Rate limit exceeded at github.",
+		},
+		{
+			name:    "plain forbidden",
+			status:  http.StatusForbidden,
+			wantMsg: "Access denied to owner/repo at github.",
+		},
+		{
+			name:    "limit not exhausted",
+			status:  http.StatusForbidden,
+			headers: map[string]string{"X-RateLimit-Limit": "60", "X-RateLimit-Remaining": "5"},
+			wantMsg: "Access denied to owner/repo at github.",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			imp := newLoopbackImporter()
+
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				switch r.URL.Path {
+				case "/user":
+					_ = json.NewEncoder(w).Encode(map[string]string{"login": "u"})
+				case "/repos/owner/repo":
+					for k, v := range tt.headers {
+						w.Header().Set(k, v)
+					}
+					w.WriteHeader(tt.status)
+					_ = json.NewEncoder(w).Encode(map[string]string{"message": "API rate limit exceeded for 127.0.0.1."})
+				default:
+					t.Errorf("unexpected request path %s", r.URL.Path)
+					w.WriteHeader(http.StatusNotFound)
+				}
+			}))
+			defer server.Close()
+
+			provider := Provider{Type: ProviderTypeGitHub, Host: server.URL, Password: tt.password}
+
+			_, _, err := imp.LoadRepositoryFromProvider(context.Background(), provider, "owner/repo")
+			if err == nil {
+				t.Fatal("expected an error, got nil")
+			}
+			if !strings.Contains(err.Error(), tt.wantMsg) {
+				t.Errorf("expected error to contain %q, got %q", tt.wantMsg, err.Error())
+			}
+			if tt.notWantMsg != "" && strings.Contains(err.Error(), tt.notWantMsg) {
+				t.Errorf("expected error not to contain %q, got %q", tt.notWantMsg, err.Error())
+			}
+			assertNoNetworkDetails(t, err)
+		})
+	}
+}
+
+func TestLoadRepositoryFromProvider_RateLimitIgnoredForOtherProviders(t *testing.T) {
+	tests := []struct {
+		name    string
+		status  int
+		headers map[string]string
+		wantMsg string
+	}{
+		{
+			name:    "too many requests",
+			status:  http.StatusTooManyRequests,
+			wantMsg: "Failed to fetch owner/repo from gitlab.",
+		},
+		{
+			name:    "forbidden with exhausted limit",
+			status:  http.StatusForbidden,
+			headers: map[string]string{"RateLimit-Limit": "60", "RateLimit-Remaining": "0"},
+			wantMsg: "Access denied to owner/repo at gitlab.",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			imp := newLoopbackImporter()
+
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				for k, v := range tt.headers {
+					w.Header().Set(k, v)
+				}
+				w.WriteHeader(tt.status)
+			}))
+			defer server.Close()
+
+			provider := Provider{Type: ProviderTypeGitLab, Host: server.URL}
+
+			_, _, err := imp.LoadRepositoryFromProvider(context.Background(), provider, "owner/repo")
+			if err == nil {
+				t.Fatal("expected an error, got nil")
+			}
+			if err.Error() != tt.wantMsg {
+				t.Errorf("expected error %q, got %q", tt.wantMsg, err.Error())
+			}
+		})
 	}
 }

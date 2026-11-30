@@ -502,7 +502,7 @@ func matchesNamespace(providerType ProviderType, repoNamespace, spaceSlug string
 // the resolved address and the syscall) nor the upstream status code may be
 // exposed: both let a caller tell an open internal port apart from a closed one
 // and use repository import as a network scanner. The details are logged
-// instead.
+// instead. A request rate limited by GitHub is reported with a generic message only.
 func convertSCMError(ctx context.Context, provider Provider, slug string, r *scm.Response, err error) error {
 	if err == nil {
 		return nil
@@ -522,6 +522,16 @@ func convertSCMError(ctx context.Context, provider Provider, slug string, r *scm
 
 	logger = logger.Int("provider_status", r.Status)
 
+	if provider.Type == ProviderTypeGitHub && isRateLimited(r) {
+		logger.Int("rate_limit", r.Rate.Limit).Int("rate_remaining", r.Rate.Remaining).
+			Int64("rate_reset", r.Rate.Reset).Msg("import provider rate limited the request")
+		if provider.Password == "" {
+			return usererror.BadRequestf(
+				"Rate limit exceeded at %s. Provide an access token to import, or try again later.", provider.Type)
+		}
+		return usererror.BadRequestf("Rate limit exceeded at %s. Try again later.", provider.Type)
+	}
+
 	switch r.Status {
 	case http.StatusMovedPermanently, http.StatusFound, http.StatusSeeOther,
 		http.StatusTemporaryRedirect, http.StatusPermanentRedirect:
@@ -540,4 +550,15 @@ func convertSCMError(ctx context.Context, provider Provider, slug string, r *scm
 		logger.Msg("failed to fetch resource from import provider")
 		return usererror.BadRequestf("Failed to fetch %s from %s.", slug, provider.Type)
 	}
+}
+
+// isRateLimited reports whether GitHub rejected the request because a rate limit was hit.
+func isRateLimited(r *scm.Response) bool {
+	if r.Status == http.StatusTooManyRequests {
+		return true
+	}
+	if r.Status != http.StatusForbidden {
+		return false
+	}
+	return (r.Rate.Limit > 0 && r.Rate.Remaining == 0) || r.Header.Get("Retry-After") != ""
 }
