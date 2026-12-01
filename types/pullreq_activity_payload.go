@@ -76,6 +76,7 @@ var allPullReqActivityPayloads = func(
 	func() PullReqActivityPayload { return &PullRequestActivityPayloadAutoMergeDisabledBranchUpdate{} },
 	func() PullReqActivityPayload { return &PullRequestActivityPayloadMergeQueueAdd{} },
 	func() PullReqActivityPayload { return &PullRequestActivityPayloadMergeQueueRemove{} },
+	func() PullReqActivityPayload { return &PullRequestActivityPayloadCodeOwnerRecommendations{} },
 })
 
 // newPayloadForActivity returns a new payload instance for the requested activity type.
@@ -322,4 +323,26 @@ type PullRequestActivityPayloadMergeQueueRemove struct {
 
 func (a *PullRequestActivityPayloadMergeQueueRemove) ActivityType() enum.PullReqActivityType {
 	return enum.PullReqActivityTypeMergeQueueRemove
+}
+
+// CodeOwnerRecommendationChange is one code owner whose recommendation was added or removed by a push.
+type CodeOwnerRecommendationChange struct {
+	Owner PrincipalInfo `json:"owner"`
+	// UserGroup is the identifier of the user group the owner was resolved from, if any.
+	UserGroup string `json:"user_group,omitempty"`
+	// Pattern is the CODEOWNERS pattern that matched the changed files.
+	Pattern string                      `json:"pattern,omitempty"`
+	Kind    enum.ReviewerSuggestionKind `json:"kind,omitempty"`
+}
+
+// PullRequestActivityPayloadCodeOwnerRecommendations records which code owners a push started or stopped
+// recommending. There is one entry per push.
+type PullRequestActivityPayloadCodeOwnerRecommendations struct {
+	CommitSHA string                          `json:"commit_sha"`
+	Added     []CodeOwnerRecommendationChange `json:"added,omitempty"`
+	Removed   []CodeOwnerRecommendationChange `json:"removed,omitempty"`
+}
+
+func (a *PullRequestActivityPayloadCodeOwnerRecommendations) ActivityType() enum.PullReqActivityType {
+	return enum.PullReqActivityTypeCodeOwnerRecommendations
 }

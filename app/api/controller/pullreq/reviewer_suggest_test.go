@@ -321,7 +321,7 @@ func TestReviewerSuggestDelete_NotFound(t *testing.T) {
 	suggestionStore := &mockstore.PullReqReviewerSuggestionStore{}
 
 	pullreqStore.On("FindByNumber", int64(1), int64(7)).Return(&types.PullReq{ID: 55, Number: 7}, nil).Once()
-	suggestionStore.On("Delete", int64(55), int64(123)).Return(basestore.ErrResourceNotFound).Once()
+	suggestionStore.On("Dismiss", int64(55), int64(123)).Return(basestore.ErrResourceNotFound).Once()
 
 	ctrl := &Controller{
 		authorizer:              authztest.AllowAuthorizer{},
@@ -1122,6 +1122,22 @@ func TestListSuggestedReviewers_ReturnsDetailFields(t *testing.T) {
 	assert.Equal(t, int64(3), *item.Rank)
 	assert.Equal(t, "deadbeef", item.CommitSHA)
 	assert.Nil(t, item.UserGroup)
+}
+
+func TestListSuggestedReviewers_ReportsStaleSuggestions(t *testing.T) {
+	t.Parallel()
+
+	ctrl := listSuggestionsController([]*types.PullReqReviewerSuggestion{
+		{PullReqID: 55, PrincipalID: 200, CreatedBy: 300, Kind: enum.ReviewerSuggestionKindRequired, Stale: true},
+		{PullReqID: 55, PrincipalID: 300, CreatedBy: 300, Kind: enum.ReviewerSuggestionKindOptional},
+	}, nil)
+
+	out, _, err := ctrl.ListSuggestedReviewers(
+		context.Background(), testSession(), "1", 7, types.Pagination{Page: 1, Size: 10})
+	require.NoError(t, err)
+	require.Len(t, out.Suggestions, 2)
+	assert.True(t, out.Suggestions[0].Stale)
+	assert.False(t, out.Suggestions[1].Stale)
 }
 
 func TestListSuggestedReviewers_ResolvesUserGroup(t *testing.T) {

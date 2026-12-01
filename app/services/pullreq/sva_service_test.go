@@ -62,7 +62,7 @@ func svaNewService(t *testing.T, bus pubsub.PubSub) *Service {
 
 	svc, err := ProvideService(
 		t.Context(), config, gitFactory, pullReqFactory, reporter, nil, nil, nil, svaFixedRepoFinder(nil),
-		nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, bus, nil, nil,
+		nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, bus, nil, nil, nil,
 	)
 	require.NoError(t, err)
 

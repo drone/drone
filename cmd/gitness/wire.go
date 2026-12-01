@@ -191,6 +191,7 @@ func initSystem(ctx context.Context, config *types.Config) (*cliserver.System, e
 		refcache.WireSet,
 		router.WireSet,
 		pullreqservice.WireSet,
+		pullreqservice.NewNoopCodeOwnerContextEnricher,
 		services.WireSet,
 		services.ProvideGitspaceServices,
 		server.WireSet,

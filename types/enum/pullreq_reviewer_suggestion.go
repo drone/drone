@@ -36,3 +36,12 @@ var ReviewerSuggestionKinds = sortEnum([]ReviewerSuggestionKind{
 	ReviewerSuggestionKindOptional,
 	ReviewerSuggestionKindNotNeeded,
 })
+
+// ReviewerSuggestionSource names the producer of a reviewer suggestion. The empty value is a suggestion
+// created through the API; other values are owned by the service that writes them and may be replaced by it.
+type ReviewerSuggestionSource string
+
+const (
+	// ReviewerSuggestionSourceCodeOwners marks suggestions maintained by the code owner re-evaluation.
+	ReviewerSuggestionSourceCodeOwners ReviewerSuggestionSource = "code_owners"
+)

@@ -28,6 +28,14 @@ type PullReqReviewerSuggestion struct {
 	Rank        *int64                      `json:"rank,omitempty"`
 	UserGroupID *int64                      `json:"user_group_id,omitempty"`
 	CommitSHA   string                      `json:"commit_sha,omitempty"`
+
+	// Source is the service that maintains the suggestion, empty for suggestions created through the API.
+	Source enum.ReviewerSuggestionSource `json:"source,omitempty"`
+	// Stale is set when the last re-evaluation failed and the suggestion could not be refreshed.
+	Stale bool `json:"stale,omitempty"`
+	// Dismissed is set when a user removed a suggestion of a source. It stays until the source stops suggesting it,
+	// so that it isn't suggested again.
+	Dismissed bool `json:"dismissed,omitempty"`
 }
 
 // PullReqReviewerSuggestionInfo is the API response item for a reviewer suggestion.
@@ -41,6 +49,7 @@ type PullReqReviewerSuggestionInfo struct {
 	Rank      *int64                      `json:"rank,omitempty"`
 	UserGroup *UserGroupInfo              `json:"user_group,omitempty"`
 	CommitSHA string                      `json:"commit_sha,omitempty"`
+	Stale     bool                        `json:"stale,omitempty"`
 }
 
 // ListReviewerSuggestionsOutput is the API response for listing reviewer suggestions.

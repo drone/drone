@@ -164,6 +164,9 @@ func (e *Entry) IsOwnershipReset() bool {
 type Evaluation struct {
 	EvaluationEntries []EvaluationEntry
 	FileSha           string
+	// Incomplete reports that at least one code owner could not be resolved for a reason other than
+	// not existing, so the entries are only part of the picture.
+	Incomplete bool
 }
 
 type EvaluationEntry struct {
@@ -174,8 +177,12 @@ type EvaluationEntry struct {
 }
 
 type UserGroupEvaluation struct {
-	Identifier  string
-	Name        string
+	ID         int64
+	Identifier string
+	Name       string
+	// Members are all users of the group, independent of whether they reviewed the pull request.
+	Members []types.PrincipalInfo
+	// Evaluations only lists the members who reviewed the pull request.
 	Evaluations []UserEvaluation
 }
 
@@ -466,6 +473,7 @@ func (s *Service) Evaluate(
 	}
 
 	evaluationEntries := make([]EvaluationEntry, 0, len(owners.Entries))
+	incomplete := false
 
 	for _, entry := range owners.Entries {
 		userEvaluations := make([]UserEvaluation, 0, len(owners.Entries))
@@ -481,6 +489,7 @@ func (s *Service) Evaluate(
 				}
 				if err != nil {
 					log.Ctx(ctx).Warn().Err(err).Msgf("failed to resolve usergroup %q", userGroupOwner)
+					incomplete = true
 					continue
 				}
 
@@ -496,6 +505,7 @@ func (s *Service) Evaluate(
 			}
 			if err != nil {
 				log.Ctx(ctx).Warn().Err(err).Msgf("error resolving user by email : %q", owner)
+				incomplete = true
 				continue
 			}
 
@@ -519,6 +529,7 @@ func (s *Service) Evaluate(
 	return &Evaluation{
 		EvaluationEntries: evaluationEntries,
 		FileSha:           owners.FileSHA,
+		Incomplete:        incomplete,
 	}, nil
 }
 
@@ -540,8 +551,11 @@ func (s *Service) resolveUserGroupCodeOwner(
 		)
 	}
 
+	members := make([]types.PrincipalInfo, 0, len(principalInfos))
 	userEvaluations := make([]UserEvaluation, 0, len(userGroup.Users))
 	for _, principalInfo := range principalInfos {
+		members = append(members, *principalInfo.ToPrincipalInfo())
+
 		pullreqReviewer := findReviewerInList(principalInfo.Email, principalInfo.UID, reviewers)
 		// Only append a user from the user group to the evaluations if they have reviewed a pullreq.
 		if pullreqReviewer != nil {
@@ -557,8 +571,10 @@ func (s *Service) resolveUserGroupCodeOwner(
 	}
 
 	userGroupEvaluation := &UserGroupEvaluation{
+		ID:          userGroup.ID,
 		Identifier:  userGroup.Identifier,
 		Name:        userGroup.Name,
+		Members:     members,
 		Evaluations: userEvaluations,
 	}
 

@@ -18,6 +18,7 @@ import (
 	"context"
 
 	"github.com/harness/gitness/types"
+	"github.com/harness/gitness/types/enum"
 
 	"github.com/stretchr/testify/mock"
 )
@@ -66,9 +67,44 @@ func (m *PullReqReviewerSuggestionStore) Delete(_ context.Context, prID, princip
 	return m.Called(prID, principalID).Error(0)
 }
 
+func (m *PullReqReviewerSuggestionStore) Dismiss(_ context.Context, prID, principalID int64) error {
+	return m.Called(prID, principalID).Error(0)
+}
+
 func (m *PullReqReviewerSuggestionStore) UpsertMany(
 	_ context.Context,
 	suggestions []*types.PullReqReviewerSuggestion,
 ) error {
 	return m.Called(suggestions).Error(0)
+}
+
+func (m *PullReqReviewerSuggestionStore) ListBySource(
+	_ context.Context,
+	prID int64,
+	source enum.ReviewerSuggestionSource,
+) ([]*types.PullReqReviewerSuggestion, error) {
+	args := m.Called(prID, source)
+	list, _ := args.Get(0).([]*types.PullReqReviewerSuggestion)
+	return list, args.Error(1)
+}
+
+func (m *PullReqReviewerSuggestionStore) MarkStaleBySource(
+	_ context.Context,
+	prID int64,
+	source enum.ReviewerSuggestionSource,
+) error {
+	return m.Called(prID, source).Error(0)
+}
+
+func (m *PullReqReviewerSuggestionStore) DeleteMany(_ context.Context, prID int64, principalIDs []int64) error {
+	return m.Called(prID, principalIDs).Error(0)
+}
+
+func (m *PullReqReviewerSuggestionStore) ListAll(
+	_ context.Context,
+	prID int64,
+) ([]*types.PullReqReviewerSuggestion, error) {
+	args := m.Called(prID)
+	list, _ := args.Get(0).([]*types.PullReqReviewerSuggestion)
+	return list, args.Error(1)
 }

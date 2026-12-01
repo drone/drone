@@ -18,6 +18,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync/atomic"
 
 	"github.com/harness/gitness/app/api/controller/service"
 	"github.com/harness/gitness/app/api/controller/user"
@@ -30,13 +31,13 @@ import (
 
 // systemServicePrincipal is the principal representing Harness.
 // It is used for all operations executed by Harness itself.
-var systemServicePrincipal *types.Principal
+var systemServicePrincipal atomic.Pointer[types.Principal]
 
 var ErrAdminEmailRequired = errors.New("config.Principal.Admin.Email is required")
 
 func NewSystemServiceSession() *auth.Session {
 	return &auth.Session{
-		Principal: *systemServicePrincipal,
+		Principal: *systemServicePrincipal.Load(),
 		Metadata:  &auth.EmptyMetadata{},
 	}
 }
@@ -173,7 +174,7 @@ func SystemService(
 		return fmt.Errorf("service with uid '%s' exists but is no admin (ID: %d)", svc.UID, svc.ID)
 	}
 
-	systemServicePrincipal = svc.ToPrincipal()
+	systemServicePrincipal.Store(svc.ToPrincipal())
 
 	log.Ctx(ctx).Info().Msgf("Completed setup of system service '%s' (id: %d).", svc.UID, svc.ID)
 
@@ -272,4 +273,10 @@ func createServicePrincipal(
 	}
 
 	return svc, nil
+}
+
+// SystemServicePrincipal returns the principal representing Harness and whether its setup has completed.
+func SystemServicePrincipal() (*types.Principal, bool) {
+	principal := systemServicePrincipal.Load()
+	return principal, principal != nil
 }

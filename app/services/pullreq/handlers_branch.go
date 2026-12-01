@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	gitevents "github.com/harness/gitness/app/events/git"
 	pullreqevents "github.com/harness/gitness/app/events/pullreq"
@@ -85,6 +86,10 @@ func (s *Service) updatePullReqOnBranchUpdate(ctx context.Context,
 		// non critical error
 		log.Ctx(ctx).Warn().Err(err).Msgf("failed to get commit info from git")
 	}
+
+	// One budget covers the re-evaluation of every pull request of this push, see reevaluateCodeOwners.
+	reevalCtx, cancelReeval := s.codeOwnerReevalContext(ctx)
+	defer cancelReeval()
 
 	s.forEveryOpenPR(ctx, event.Payload.RepoID, event.Payload.Ref, func(pr *types.PullReq) error {
 		targetRepo, err := s.repoFinder.FindByID(ctx, pr.TargetRepoID)
@@ -302,9 +307,37 @@ func (s *Service) updatePullReqOnBranchUpdate(ctx context.Context,
 
 		s.sseStreamer.Publish(ctx, targetRepo.ParentID, enum.SSETypePullReqUpdated, pr)
 
+		s.reevaluateCodeOwners(reevalCtx, targetRepo, pr)
+
 		return nil
 	})
 	return nil
+}
+
+// codeOwnerReevalBudget bounds the time spent re-evaluating the code owners of all pull requests of one
+// push. The handler runs inline, so the budget stays below gitEventIdleTimeout: any longer and the branch
+// updated message is re-claimed and the whole push is handled a second time.
+const codeOwnerReevalBudget = 10 * time.Second
+
+// codeOwnerReevalContext returns the shared re-evaluation context of one push.
+func (s *Service) codeOwnerReevalContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	if s.codeOwnerReevaluator == nil {
+		return ctx, func() {}
+	}
+	return context.WithTimeout(ctx, codeOwnerReevalBudget)
+}
+
+// reevaluateCodeOwners refreshes the code owner recommendations after a push. Errors are only logged: the
+// reevaluator keeps the previous recommendations (flagged as stale) and the merge requirement doesn't depend on it.
+func (s *Service) reevaluateCodeOwners(ctx context.Context, repo *types.RepositoryCore, pr *types.PullReq) {
+	if s.codeOwnerReevaluator == nil {
+		return
+	}
+
+	if err := s.codeOwnerReevaluator.Reevaluate(ctx, repo, pr); err != nil {
+		log.Ctx(ctx).Warn().Err(err).Int64("pullreq", pr.Number).
+			Msg("failed to re-evaluate code owner recommendations after branch update")
+	}
 }
 
 // handleBranchDeleted handles branch delete events.

@@ -405,6 +405,10 @@ type Config struct {
 		MergeabilityConcurrency int `envconfig:"GITNESS_PULLREQ_MERGEABILITY_CONCURRENCY" default:"3"`
 		// CodeCommentsConcurrency controls the number of concurrent workers processing code comment updates.
 		CodeCommentsConcurrency int `envconfig:"GITNESS_PULLREQ_CODE_COMMENTS_CONCURRENCY" default:"3"`
+		// CodeOwnerReevalEnabled turns on the re-evaluation of code owner recommendations on every push.
+		CodeOwnerReevalEnabled bool `envconfig:"GITNESS_PULLREQ_CODE_OWNER_REEVAL_ENABLED" default:"false"`
+		// CodeOwnerReevalMode is "strict" (owners are required) or "adaptive" (owners go through the agent).
+		CodeOwnerReevalMode string `envconfig:"GITNESS_PULLREQ_CODE_OWNER_REEVAL_MODE" default:"strict"`
 	}
 
 	AutoMerge struct {

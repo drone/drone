@@ -481,7 +481,7 @@ func (e *cprEnv) wireServices(urlProvider url.Provider) {
 		ctx, cfg, readers.git, readers.pullreq, ctrl.eventReporter, ctrl.tx, ctrl.authorizer, e.git,
 		ctrl.repoFinder, ctrl.repoStore, ctrl.pullreqStore, ctrl.activityStore, ctrl.autoMergeStore,
 		ctrl.principalStore, ctrl.reviewerStore, ctrl.reviewerSuggestionStore, ctrl.userGroupReviewerStore,
-		ctrl.codeCommentView, nil, ctrl.fileViewStore, ctrl.principalInfoCache, bus, urlProvider, e.streamer)
+		ctrl.codeCommentView, nil, ctrl.fileViewStore, ctrl.principalInfoCache, bus, urlProvider, e.streamer, nil)
 	require.NoError(e.t, err)
 
 	ctrl.auditService = audit.New()
@@ -500,7 +500,7 @@ func (e *cprEnv) newPullReqServiceFor(ctrl *Controller) *pullreqsvc.Service {
 		ctrl.repoFinder, ctrl.repoStore, ctrl.pullreqStore, ctrl.activityStore, ctrl.autoMergeStore,
 		ctrl.principalStore, ctrl.reviewerStore, ctrl.reviewerSuggestionStore, ctrl.userGroupReviewerStore,
 		ctrl.codeCommentView, nil, ctrl.fileViewStore, ctrl.principalInfoCache, pubsub.NewInMemory(),
-		ctrl.urlProvider, e.streamer)
+		ctrl.urlProvider, e.streamer, nil)
 	require.NoError(e.t, err)
 
 	return service

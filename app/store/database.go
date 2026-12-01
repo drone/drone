@@ -688,8 +688,29 @@ type (
 		// and commit sha of the existing ones.
 		UpsertMany(ctx context.Context, suggestions []*types.PullReqReviewerSuggestion) error
 
-		// Delete removes reviewer suggestion by pull request id and principal id.
+		// Delete removes the reviewer suggestion by pull request id and principal id. Dismissed suggestions
+		// are kept and not found.
 		Delete(ctx context.Context, prID, principalID int64) error
+
+		// Dismiss removes a manual reviewer suggestion by pull request id and principal id. A suggestion
+		// maintained by a source is only hidden, so that it isn't suggested again. Dismissed suggestions are
+		// not found.
+		Dismiss(ctx context.Context, prID, principalID int64) error
+
+		// ListAll returns every reviewer suggestion of a pull request, including the dismissed ones.
+		ListAll(ctx context.Context, prID int64) ([]*types.PullReqReviewerSuggestion, error)
+
+		// ListBySource returns all reviewer suggestions of a pull request maintained by the given source.
+		ListBySource(
+			ctx context.Context, prID int64, source enum.ReviewerSuggestionSource,
+		) ([]*types.PullReqReviewerSuggestion, error)
+
+		// MarkStaleBySource flags all reviewer suggestions of the given source as stale.
+		MarkStaleBySource(ctx context.Context, prID int64, source enum.ReviewerSuggestionSource) error
+
+		// DeleteMany removes the reviewer suggestions of the given principals for good, dismissed ones included.
+		// Unknown principals are ignored.
+		DeleteMany(ctx context.Context, prID int64, principalIDs []int64) error
 	}
 
 	// UserGroupReviewerStore defines the pull request usergroup reviewer storage.

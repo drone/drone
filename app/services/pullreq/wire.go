@@ -21,6 +21,7 @@ import (
 	gitevents "github.com/harness/gitness/app/events/git"
 	pullreqevents "github.com/harness/gitness/app/events/pullreq"
 	"github.com/harness/gitness/app/services/codecomments"
+	"github.com/harness/gitness/app/services/codeowners"
 	"github.com/harness/gitness/app/services/label"
 	"github.com/harness/gitness/app/services/protection"
 	"github.com/harness/gitness/app/services/refcache"
@@ -37,6 +38,7 @@ import (
 )
 
 var WireSet = wire.NewSet(
+	ProvideCodeOwnerReevaluator,
 	ProvideService,
 	ProvideListService,
 )
@@ -65,6 +67,7 @@ func ProvideService(ctx context.Context,
 	pubsub pubsub.PubSub,
 	urlProvider url.Provider,
 	sseStreamer sse.Streamer,
+	codeOwnerReevaluator *CodeOwnerReevaluator,
 ) (*Service, error) {
 	return New(ctx,
 		config,
@@ -90,6 +93,35 @@ func ProvideService(ctx context.Context,
 		pubsub,
 		urlProvider,
 		sseStreamer,
+		codeOwnerReevaluator,
+	)
+}
+
+// ProvideCodeOwnerReevaluator provides the code owner re-evaluation. It is driven by the server config and runs
+// without agent, run limit and debounce until those are provided.
+func ProvideCodeOwnerReevaluator(
+	config *types.Config,
+	codeOwners *codeowners.Service,
+	reviewerSuggestionStore store.PullReqReviewerSuggestionStore,
+	pullreqStore store.PullReqStore,
+	activityStore store.PullReqActivityStore,
+	principalInfoCache store.PrincipalInfoCache,
+	authorizer authz.Authorizer,
+	principalStore store.PrincipalStore,
+	enricher CodeOwnerContextEnricher,
+) *CodeOwnerReevaluator {
+	return NewCodeOwnerReevaluator(
+		NewConfigCodeOwnerSettings(config),
+		codeOwners,
+		nil,
+		nil,
+		nil,
+		NewAuthzCodeOwnerAccess(authorizer, principalStore),
+		enricher,
+		reviewerSuggestionStore,
+		pullreqStore,
+		activityStore,
+		principalInfoCache,
 	)
 }
 

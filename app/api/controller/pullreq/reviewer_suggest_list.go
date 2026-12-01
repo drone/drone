@@ -125,6 +125,7 @@ func (c *Controller) ListSuggestedReviewers(
 			Reason:      s.Reason,
 			Rank:        s.Rank,
 			CommitSHA:   s.CommitSHA,
+			Stale:       s.Stale,
 		}
 		// A group that no longer resolves must not drop the suggestion.
 		if s.UserGroupID != nil {

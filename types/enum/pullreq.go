@@ -122,6 +122,7 @@ const (
 	PullReqActivityTypeMergeQueueAdd                   PullReqActivityType = "merge-queue-added"
 	PullReqActivityTypeMergeQueueRemove                PullReqActivityType = "merge-queue-removed"
 	PullReqActivityTypeTargetBranchDeleted             PullReqActivityType = "target-branch-deleted"
+	PullReqActivityTypeCodeOwnerRecommendations        PullReqActivityType = "code-owner-recommendations"
 )
 
 var pullReqActivityTypes = sortEnum([]PullReqActivityType{
@@ -147,6 +148,7 @@ var pullReqActivityTypes = sortEnum([]PullReqActivityType{
 	PullReqActivityTypeMergeQueueAdd,
 	PullReqActivityTypeMergeQueueRemove,
 	PullReqActivityTypeTargetBranchDeleted,
+	PullReqActivityTypeCodeOwnerRecommendations,
 })
 
 // PullReqActivityKind defines kind of pull request activity system message.

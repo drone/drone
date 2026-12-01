@@ -43,7 +43,7 @@ func (c *Controller) ReviewerSuggestDelete(
 		return fmt.Errorf("failed to find pull request by number: %w", err)
 	}
 
-	err = c.reviewerSuggestionStore.Delete(ctx, pr.ID, principalID)
+	err = c.reviewerSuggestionStore.Dismiss(ctx, pr.ID, principalID)
 	if errors.Is(err, store.ErrResourceNotFound) {
 		return usererror.NotFoundf("Suggested reviewer with ID %d could not be found.", principalID)
 	}
