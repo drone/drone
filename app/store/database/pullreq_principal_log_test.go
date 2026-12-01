@@ -52,8 +52,7 @@ func TestMapPullReq_PrincipalLoadErrorLevel(t *testing.T) {
 				t.Fatal("expected pull request")
 			}
 
-			requireLoggedAt(t, &buf, tt.wantLevel,
-				"failed to load PR author", "failed to load PR merger")
+			requireLoggedAt(t, &buf, tt.wantLevel, "failed to load PR principal infos")
 		})
 	}
 }

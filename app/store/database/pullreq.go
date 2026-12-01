@@ -1126,23 +1126,29 @@ func mapInternalPullReq(pr *types.PullReq) *pullReq {
 func (s *PullReqStore) mapPullReq(ctx context.Context, pr *pullReq) *types.PullReq {
 	m := mapPullReq(pr)
 
-	var author, merger *types.PrincipalInfo
-	var err error
-
-	author, err = s.pCache.Get(ctx, pr.CreatedBy)
-	if err != nil {
-		logPrincipalLoadError(ctx, err, "failed to load PR author")
+	// The author and the merger are loaded in one batch: two sequential lookups cost two round
+	// trips and expose two separate windows in which the request can be cancelled.
+	ids := make([]int64, 0, 2)
+	ids = append(ids, pr.CreatedBy)
+	if pr.MergedBy.Valid {
+		ids = append(ids, pr.MergedBy.Int64)
 	}
-	if author != nil {
+
+	// A lookup that failed for one principal still carries the other, so the error is reported and
+	// the principals that did come back are attached.
+	infoMap, err := s.pCache.Map(ctx, ids)
+	if err != nil {
+		logPrincipalLoadError(ctx, err, "failed to load PR principal infos")
+	}
+
+	if author, ok := infoMap[pr.CreatedBy]; ok {
 		m.Author = *author
 	}
 
 	if pr.MergedBy.Valid {
-		merger, err = s.pCache.Get(ctx, pr.MergedBy.Int64)
-		if err != nil {
-			logPrincipalLoadError(ctx, err, "failed to load PR merger")
+		if merger, ok := infoMap[pr.MergedBy.Int64]; ok {
+			m.Merger = merger
 		}
-		m.Merger = merger
 	}
 
 	return m

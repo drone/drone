@@ -80,8 +80,7 @@ func TestMapPullReqActivity_PrincipalLoadErrorLevel(t *testing.T) {
 				t.Fatal("expected activity")
 			}
 
-			requireLoggedAt(t, &buf, tt.wantLevel,
-				"failed to load PR activity author", "failed to load PR activity resolver")
+			requireLoggedAt(t, &buf, tt.wantLevel, "failed to load PR activity principal infos")
 		})
 	}
 }
@@ -99,8 +98,7 @@ func TestMapPullReqReviewer_PrincipalLoadErrorLevel(t *testing.T) {
 				t.Fatal("expected reviewer")
 			}
 
-			requireLoggedAt(t, &buf, tt.wantLevel,
-				"failed to load PR reviewer addedBy", "failed to load PR reviewer principal")
+			requireLoggedAt(t, &buf, tt.wantLevel, "failed to load PR reviewer principal infos")
 		})
 	}
 }

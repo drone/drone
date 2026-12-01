@@ -322,19 +322,20 @@ func (s *PullReqReviewerStore) mapPullReqReviewer(ctx context.Context, v *pullRe
 		SHA:            v.SHA,
 	}
 
-	addedBy, err := s.pCache.Get(ctx, v.CreatedBy)
+	// Both principals are loaded in one batch: two sequential lookups cost two round trips and
+	// expose two separate windows in which the request can be cancelled.
+	// A lookup that failed for one principal still carries the other, so the error is reported and
+	// the principals that did come back are attached.
+	infoMap, err := s.pCache.Map(ctx, []int64{v.CreatedBy, v.PrincipalID})
 	if err != nil {
-		logPrincipalLoadError(ctx, err, "failed to load PR reviewer addedBy")
+		logPrincipalLoadError(ctx, err, "failed to load PR reviewer principal infos")
 	}
-	if addedBy != nil {
+
+	if addedBy, ok := infoMap[v.CreatedBy]; ok {
 		m.AddedBy = *addedBy
 	}
 
-	reviewer, err := s.pCache.Get(ctx, v.PrincipalID)
-	if err != nil {
-		logPrincipalLoadError(ctx, err, "failed to load PR reviewer principal")
-	}
-	if reviewer != nil {
+	if reviewer, ok := infoMap[v.PrincipalID]; ok {
 		m.Reviewer = *reviewer
 	}
 

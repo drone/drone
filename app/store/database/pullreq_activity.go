@@ -588,22 +588,29 @@ func (s *PullReqActivityStore) mapPullReqActivity(
 		return nil, err
 	}
 
-	var author, resolver *types.PrincipalInfo
-
-	author, err = s.pCache.Get(ctx, act.CreatedBy)
-	if err != nil {
-		logPrincipalLoadError(ctx, err, "failed to load PR activity author")
+	// The author and the resolver are loaded in one batch: two sequential lookups cost two round
+	// trips and expose two separate windows in which the request can be cancelled.
+	ids := make([]int64, 0, 2)
+	ids = append(ids, act.CreatedBy)
+	if act.ResolvedBy.Valid {
+		ids = append(ids, act.ResolvedBy.Int64)
 	}
-	if author != nil {
+
+	// A lookup that failed for one principal still carries the other, so the error is reported and
+	// the principals that did come back are attached.
+	infoMap, err := s.pCache.Map(ctx, ids)
+	if err != nil {
+		logPrincipalLoadError(ctx, err, "failed to load PR activity principal infos")
+	}
+
+	if author, ok := infoMap[act.CreatedBy]; ok {
 		m.Author = *author
 	}
 
 	if act.ResolvedBy.Valid {
-		resolver, err = s.pCache.Get(ctx, act.ResolvedBy.Int64)
-		if err != nil {
-			logPrincipalLoadError(ctx, err, "failed to load PR activity resolver")
+		if resolver, ok := infoMap[act.ResolvedBy.Int64]; ok {
+			m.Resolver = resolver
 		}
-		m.Resolver = resolver
 	}
 
 	return m, nil
