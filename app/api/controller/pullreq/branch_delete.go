@@ -106,6 +106,13 @@ func (c *Controller) DeleteBranch(ctx context.Context,
 			ReadParams: git.CreateReadParams(repo),
 			BranchName: branchName,
 		})
+		if errors.IsNotFound(err) {
+			// The git layer reports a missing repository as not found too, so keep the original
+			// error in the logs - the message below only states the most likely cause.
+			log.Ctx(ctx).Warn().Err(err).Msgf("source branch %q of pull request %d reported as not found",
+				branchName, pr.Number)
+			return types.Branch{}, errors.NotFoundf("Source branch %q does not exist anymore.", branchName)
+		}
 		if err != nil {
 			return types.Branch{}, fmt.Errorf("failed to fetch source branch: %w", err)
 		}

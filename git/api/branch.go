@@ -22,6 +22,7 @@ import (
 	"io"
 	"strings"
 
+	"github.com/harness/gitness/errors"
 	"github.com/harness/gitness/git/command"
 	"github.com/harness/gitness/git/sha"
 )
@@ -66,7 +67,11 @@ func (g *Git) GetBranch(
 	}
 
 	ref := GetReferenceFromBranchName(branchName)
-	commit, err := g.GetCommitFromRev(ctx, repoPath, ref+"^{commit}") //nolint:goconst
+	// GetCommitFromRev already peels the revision to a commit.
+	commit, err := g.GetCommitFromRev(ctx, repoPath, ref)
+	if errors.IsNotFound(err) {
+		return nil, errors.NotFoundf("branch %q not found", branchName)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("failed to find the commit for the branch: %w", err)
 	}

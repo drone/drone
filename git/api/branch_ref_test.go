@@ -18,6 +18,8 @@ import (
 	"errors"
 	"testing"
 
+	gerrors "github.com/harness/gitness/errors"
+
 	"github.com/stretchr/testify/require"
 )
 
@@ -96,6 +98,9 @@ func TestGetBranch(t *testing.T) {
 	t.Run("missing branch", func(t *testing.T) {
 		_, err := g.GetBranch(t.Context(), repo, "does-not-exist")
 		require.Error(t, err)
+		require.True(t, gerrors.IsNotFound(err))
+		require.Contains(t, err.Error(), `branch "does-not-exist" not found`)
+		require.NotContains(t, err.Error(), "^{commit}")
 	})
 }
 

@@ -90,6 +90,19 @@ func TestCprDeleteBranch(t *testing.T) {
 		require.ErrorContains(t, err, "source branch")
 	})
 
+	t.Run("source branch no longer exists", func(t *testing.T) {
+		pr := e.createPR()
+		e.git.On("GetBranch", mock.Anything, mock.Anything).
+			Return((*git.GetBranchOutput)(nil),
+				errors.NotFoundf("branch %q not found", pr.SourceBranch)).Once()
+
+		_, _, err := e.ctrl.DeleteBranch(e.ctx, session, e.repoRef(), pr.Number, false, false)
+		require.Equal(t, errors.StatusNotFound, errors.AsStatus(err))
+		require.Contains(t, errors.Message(err), "does not exist anymore")
+		// Raw git revision syntax must never leak into the user-facing message.
+		require.NotContains(t, errors.Message(err), "^{commit}")
+	})
+
 	t.Run("git error when deleting branch", func(t *testing.T) {
 		pr := e.createPR()
 		e.git.On("GetBranch", mock.Anything, mock.Anything).
