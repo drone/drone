@@ -26,6 +26,7 @@ import (
 	"github.com/harness/gitness/types"
 	"github.com/harness/gitness/types/enum"
 
+	"github.com/gotidy/ptr"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 )
@@ -344,6 +345,168 @@ func TestCprMerge_RefUpdateFailure(t *testing.T) {
 	stored, err := e.pullreqStore.Find(e.ctx, pr.ID)
 	require.NoError(t, err)
 	require.Equal(t, enum.PullReqStateOpen, stored.State)
+}
+
+// cprMovedTargetSHA is the SHA the target branch is on after a concurrent write moved it.
+const cprMovedTargetSHA = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+
+// cprSHAMismatchErr mimics the error git reports when the compare-and-swap of the target branch
+// loses a race against a concurrent write, for example a bot pushing straight to the branch.
+func cprSHAMismatchErr(isAt, expected string) error {
+	return errors.PreconditionFailedf(
+		"ref update failed: SHA mismatch (optimistic locking failure): exit status 128: "+
+			"fatal: commit: cannot lock ref 'refs/heads/main': is at %s but expected %s",
+		isAt, expected,
+	)
+}
+
+// cprMockMovingTargetReads registers the git reads of a target branch that advances to movedSHA
+// right after the first read, the way a concurrent push to the target branch would.
+func cprMockMovingTargetReads(e *cprEnv, pr *types.PullReq, movedSHA string) {
+	e.git.On("GetRef", mock.Anything, mock.MatchedBy(func(p git.GetRefParams) bool {
+		return p.Type == gitenum.RefTypePullReqHead
+	})).Return(git.GetRefResponse{SHA: sha.Must(pr.SourceSHA)}, nil).Maybe()
+	e.git.On("GetBranch", mock.Anything, mock.Anything).
+		Return(&git.GetBranchOutput{Branch: git.Branch{Name: "main", SHA: sha.Must(cprTargetSHA)}}, nil).Once()
+	e.git.On("GetBranch", mock.Anything, mock.Anything).
+		Return(&git.GetBranchOutput{Branch: git.Branch{Name: "main", SHA: sha.Must(movedSHA)}}, nil).Maybe()
+	e.git.On("IsAncestor", mock.Anything, mock.Anything).
+		Return(git.IsAncestorOutput{Ancestor: false}, nil).Maybe()
+}
+
+// cprMergeParamsOnBase matches a merge that is based on the given target branch SHA.
+func cprMergeParamsOnBase(base string) interface{} {
+	return mock.MatchedBy(func(p *git.MergeParams) bool { return p.BaseSHA.String() == base })
+}
+
+// TestCprMerge_TargetBranchMovedDuringMerge covers a merge that loses the compare-and-swap because
+// another writer advanced the target branch. It has to be redone on the new SHA, not fail.
+func TestCprMerge_TargetBranchMovedDuringMerge(t *testing.T) {
+	e := cprSetup(t)
+	pr := e.createPR()
+	cprMockMovingTargetReads(e, pr, cprMovedTargetSHA)
+
+	retried := cprMergeOutput(pr)
+	retried.BaseSHA = sha.Must(cprMovedTargetSHA)
+
+	// The first attempt builds the merge commit on the SHA that was read before the concurrent write
+	// and loses the compare-and-swap of the target branch.
+	e.git.On("Merge", mock.Anything, cprMergeParamsOnBase(cprTargetSHA)).
+		Return(cprMergeOutput(pr), nil).Once()
+	e.git.On("UpdateRefs", mock.Anything, mock.Anything).
+		Return(cprSHAMismatchErr(cprMovedTargetSHA, cprTargetSHA)).Once()
+
+	// The retry has to re-read the branch and build the merge commit on top of the new SHA.
+	e.git.On("Merge", mock.Anything, cprMergeParamsOnBase(cprMovedTargetSHA)).
+		Return(retried, nil).Once()
+	e.git.On("UpdateRefs", mock.Anything, mock.Anything).Return(nil).Once()
+
+	resp, violations, err := e.ctrl.Merge(e.ctx, e.session(e.author), e.repoRef(), pr.Number,
+		&MergeInput{Method: enum.MergeMethodMerge, SourceSHA: pr.SourceSHA})
+	require.NoError(t, err)
+	require.Nil(t, violations)
+	require.Equal(t, retried.MergeSHA.String(), resp.SHA)
+
+	stored, err := e.pullreqStore.Find(e.ctx, pr.ID)
+	require.NoError(t, err)
+	require.Equal(t, enum.PullReqStateMerged, stored.State)
+	require.NotNil(t, stored.MergeTargetSHA)
+	require.Equal(t, cprMovedTargetSHA, *stored.MergeTargetSHA)
+
+	e.git.AssertExpectations(t)
+}
+
+// TestCprMerge_TargetBranchKeepsMoving covers a target branch written to so often that every
+// attempt loses the compare-and-swap. The caller gets a conflict, not a raw git error.
+func TestCprMerge_TargetBranchKeepsMoving(t *testing.T) {
+	e := cprSetup(t)
+	pr := e.createPR()
+	cprMockMovingTargetReads(e, pr, cprMovedTargetSHA)
+
+	e.git.On("Merge", mock.Anything, mock.Anything).Return(cprMergeOutput(pr), nil)
+	e.git.On("UpdateRefs", mock.Anything, mock.Anything).
+		Return(cprSHAMismatchErr(cprMovedTargetSHA, cprTargetSHA))
+
+	_, _, err := e.ctrl.Merge(e.ctx, e.session(e.author), e.repoRef(), pr.Number,
+		&MergeInput{Method: enum.MergeMethodMerge, SourceSHA: pr.SourceSHA})
+	require.Equal(t, http.StatusConflict, cprStatus(err))
+	require.NotContains(t, err.Error(), "cannot lock ref")
+
+	stored, err := e.pullreqStore.Find(e.ctx, pr.ID)
+	require.NoError(t, err)
+	require.Equal(t, enum.PullReqStateOpen, stored.State)
+	require.Nil(t, stored.Merged)
+}
+
+// TestCprCheckPullReqMergePreconditions covers the guards checked once the lock is held and again
+// before every retry, so that a retry can't merge a new source commit or an unlocked branch.
+func TestCprCheckPullReqMergePreconditions(t *testing.T) {
+	t.Parallel()
+
+	const lockedTargetBranch = "main"
+
+	openPR := func() *types.PullReq {
+		return &types.PullReq{
+			State:        enum.PullReqStateOpen,
+			TargetBranch: lockedTargetBranch,
+			SourceSHA:    cprSourceSHA,
+		}
+	}
+
+	tests := []struct {
+		name       string
+		mutate     func(pr *types.PullReq)
+		wantStatus int
+		wantMsg    string
+	}{
+		{
+			name:   "unchanged",
+			mutate: func(*types.PullReq) {},
+		},
+		{
+			name:       "merged",
+			mutate:     func(pr *types.PullReq) { pr.Merged = ptr.Int64(1) },
+			wantStatus: http.StatusBadRequest,
+			wantMsg:    "Pull request already merged.",
+		},
+		{
+			name:       "closed",
+			mutate:     func(pr *types.PullReq) { pr.State = enum.PullReqStateClosed },
+			wantStatus: http.StatusBadRequest,
+			wantMsg:    "Pull request must be open.",
+		},
+		{
+			name:       "target branch changed",
+			mutate:     func(pr *types.PullReq) { pr.TargetBranch = "release" },
+			wantStatus: http.StatusConflict,
+			wantMsg:    "Pull request target branch is changed concurrently.",
+		},
+		{
+			name:       "new commit on source branch",
+			mutate:     func(pr *types.PullReq) { pr.SourceSHA = cprMovedTargetSHA },
+			wantStatus: http.StatusConflict,
+			wantMsg:    "Pull request source SHA is changed concurrently.",
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			pr := openPR()
+			test.mutate(pr)
+
+			err := checkPullReqMergePreconditions(pr, lockedTargetBranch, &MergeInput{SourceSHA: cprSourceSHA})
+			if test.wantStatus == 0 {
+				require.NoError(t, err)
+				return
+			}
+
+			require.Error(t, err)
+			require.Equal(t, test.wantStatus, cprStatus(err))
+			require.Equal(t, test.wantMsg, err.Error())
+		})
+	}
 }
 
 func TestCprMerge_UnrelatedHistoriesDryRun(t *testing.T) {

@@ -35,6 +35,8 @@ import (
 	"github.com/harness/gitness/git"
 	gitapi "github.com/harness/gitness/git/api"
 	gitenum "github.com/harness/gitness/git/enum"
+	"github.com/harness/gitness/git/hook"
+	"github.com/harness/gitness/git/sha"
 	gitness_store "github.com/harness/gitness/store"
 	"github.com/harness/gitness/types"
 	"github.com/harness/gitness/types/enum"
@@ -226,6 +228,10 @@ func (c *Controller) Merge(
 		return nil, nil, fmt.Errorf("failed to fetch rules: %w", err)
 	}
 
+	// The target branch can be changed concurrently, which the lock below doesn't prevent, so the
+	// merge has to keep comparing against the branch it locked.
+	lockedTargetBranch := pr.TargetBranch
+
 	// Global level locking. No locking for dry running rules or merge. Branch scope lock for full merge.
 	// Lock duration includes merge timeout and adds 30s to the lock to give enough time for pre + post merge.
 	const lockDuration = merge.Timeout + 30*time.Second
@@ -241,11 +247,11 @@ func (c *Controller) Merge(
 	default:
 		// Actual merge uses branch level lock on the target branch.
 		unlock, err := c.locker.LockBranch(
-			ctx, targetRepo.ID, pr.TargetBranch, lockDuration, locker.WithWait(branchLockWait),
+			ctx, targetRepo.ID, lockedTargetBranch, lockDuration, locker.WithWait(branchLockWait),
 		)
 		if err != nil {
 			return nil, nil,
-				fmt.Errorf("failed to lock branch %q for pull request merge: %w", pr.TargetBranch, err)
+				fmt.Errorf("failed to lock branch %q for pull request merge: %w", lockedTargetBranch, err)
 		}
 		defer unlock()
 	}
@@ -461,125 +467,112 @@ func (c *Controller) Merge(
 		return nil, nil, fmt.Errorf("failed to re-fetch pull request after acquiring lock: %w", err)
 	}
 
-	if latestPR.Merged != nil {
-		return nil, nil, usererror.BadRequest("Pull request already merged.")
-	}
-
-	if latestPR.State != enum.PullReqStateOpen {
-		return nil, nil, usererror.BadRequest("Pull request must be open.")
-	}
-
-	if latestPR.TargetBranch != pr.TargetBranch {
-		return nil, nil, usererror.Conflict("Pull request target branch is changed concurrently.")
-	}
-
-	if latestPR.SourceSHA != in.SourceSHA {
-		return nil, nil, usererror.Conflict("Pull request source SHA is changed concurrently.")
+	if err := checkPullReqMergePreconditions(latestPR, lockedTargetBranch, in); err != nil {
+		return nil, nil, err
 	}
 
 	pr = latestPR
 
-	// commit details: author, committer and message
-	mergeInput, err := c.mergeService.PreparePullReqMergeInput(
-		pr,
-		sourceRepo,
-		targetSHA,
-		session.Principal.ToPrincipalInfo(),
-		in.Method,
-		in.Title,
-		in.Message,
-	)
-	if err != nil {
-		return nil, nil, fmt.Errorf("failed to prepare merge data: %w", err)
-	}
-
-	now := time.Now()
-	mergeOutput, err := c.git.Merge(ctx, &git.MergeParams{
-		WriteParams:   targetWriteParams,
-		BaseSHA:       targetSHA,
-		HeadSHA:       sourceSHA,
-		Message:       mergeInput.CommitMessage,
-		Committer:     mergeInput.Committer,
-		CommitterDate: &now,
-		Author:        mergeInput.Author,
-		AuthorDate:    &now,
-		Refs:          nil, // update no references yet, just create merge commit
-		Method:        gitenum.MergeMethod(in.Method),
-	})
-	if errors.IsInvalidArgument(err) || gitapi.IsUnrelatedHistoriesError(err) {
-		errClose := c.pullreqService.CloseBecauseNonUniqueMergeBase(ctx, targetSHA, sourceSHA, pr)
-		if errClose != nil && !errors.Is(errClose, pullreq.ErrPullReqNotOpen) {
-			return nil, nil,
-				fmt.Errorf("failed to close pull request after non-unique merge base: %w", errClose)
-		}
-
-		return nil, nil, err
-	}
-	if err != nil {
-		return nil, nil, fmt.Errorf("merge execution failed: %w", err)
-	}
-
-	//nolint:nestif
-	if mergeOutput.MergeSHA.String() == "" || len(mergeOutput.ConflictFiles) > 0 {
-		_, err = c.pullreqStore.UpdateMergeCheckMetadataOptLock(ctx, pr, func(pr *types.PullReq) error {
-			if pr.SourceSHA != mergeOutput.HeadSHA.String() {
-				return errors.New("source SHA has changed")
-			}
-
-			// update all Merge specific information
-			pr.MergeBaseSHA = mergeOutput.MergeBaseSHA.String()
-			pr.MergeTargetSHA = ptr.String(mergeOutput.BaseSHA.String())
-			pr.MergeSHA = nil
-			pr.UpdateMergeOutcome(in.Method, mergeOutput.ConflictFiles)
-			pr.Stats.DiffStats = types.NewDiffStats(
-				mergeOutput.CommitCount,
-				mergeOutput.ChangedFileCount,
-				mergeOutput.Additions,
-				mergeOutput.Deletions,
-			)
-			return nil
-		})
-		if err != nil {
-			// non-critical error
-			log.Ctx(ctx).Warn().Err(err).Msg("failed to update pull request with conflict files")
-		} else {
-			c.sseStreamer.Publish(ctx, targetRepo.ParentID, enum.SSETypePullReqUpdated, pr)
-		}
-
-		log.Ctx(ctx).Info().Msg("aborting pull request merge because of conflicts")
-
-		return nil, &types.MergeViolations{
-			ConflictFiles:  mergeOutput.ConflictFiles,
-			RuleViolations: violations,
-			// In case of conflicting files we prioritize those for the error message.
-			Message: fmt.Sprintf("Merge blocked by conflicting files: %v", mergeOutput.ConflictFiles),
-		}, nil
-	}
-
-	log.Ctx(ctx).Debug().Msgf("successfully merged PR")
-
-	// update DB and delete the source branch
-
-	isBypassed := protection.IsBypassed(violations)
 	mergedBy := session.Principal.ToPrincipalInfo()
 
-	// Update pull request in the database
-	pr, seqBranchDeleted, err := c.mergeService.TxRefAndDatabaseUpdate(
-		ctx,
-		targetWriteParams,
-		mergeInput.SourceSHA,
-		mergeInput.TargetBranch,
-		mergeInput.RefUpdates,
-		pr,
-		in.Method,
-		mergeOutput,
-		mergedBy,
-		isBypassed,
-		in.BypassMessage,
-	)
-	if err != nil {
-		return nil, nil, fmt.Errorf("failed to update pull request after creating merge commit: %w", err)
+	// The branch lock doesn't cover pushes, so the target branch can advance between the SHA read
+	// above and the compare-and-swap that moves it, which loses the compare-and-swap. Redo the merge
+	// on the new SHA when that happens.
+	var merged mergeAttemptOutput
+
+	for attempt := 1; ; attempt++ {
+		attemptStart := time.Now()
+
+		out, mergeViolations, err := c.mergeOnTargetSHA(
+			ctx, targetRepo, sourceRepo, pr, in, mergedBy, targetWriteParams, targetSHA, sourceSHA, violations)
+		if mergeViolations != nil {
+			return nil, mergeViolations, nil
+		}
+		if err == nil {
+			merged = out
+			break
+		}
+		if !hook.IsSHAMismatchError(err) {
+			return nil, nil, err
+		}
+
+		// Don't start an attempt the merge timeout has no room left for, so that the caller gets the
+		// conflict below instead of a context error.
+		enoughTimeLeft := true
+		if deadline, ok := ctx.Deadline(); ok {
+			enoughTimeLeft = time.Until(deadline) > time.Since(attemptStart)
+		}
+
+		if attempt == maxMergeAttempts || !enoughTimeLeft {
+			log.Ctx(ctx).Warn().Err(err).Msgf(
+				"giving up merging pull request after %d attempt(s), target branch %q keeps being updated",
+				attempt, lockedTargetBranch)
+
+			return nil, nil, usererror.Conflictf(
+				"Branch %q was updated by another write while the pull request was being merged. "+
+					"Please try again.", lockedTargetBranch)
+		}
+
+		log.Ctx(ctx).Info().Err(err).Msgf(
+			"retrying pull request merge: target branch %q is no longer on %s", lockedTargetBranch, targetSHA)
+
+		// The failed attempt mutated the in-memory pull request before its transaction rolled back,
+		// so the retry has to start from the stored state again.
+		pr, err = c.pullreqStore.FindByNumber(ctx, targetRepo.ID, pullreqNum)
+		if err != nil {
+			return nil, nil, fmt.Errorf("failed to re-fetch pull request for merge retry: %w", err)
+		}
+
+		// The pull request can be modified between the attempts, so the retry must not merge a new
+		// source branch commit or a target branch this merge doesn't hold the lock on.
+		if err := checkPullReqMergePreconditions(pr, lockedTargetBranch, in); err != nil {
+			return nil, nil, err
+		}
+
+		// The rules are checked again too, because some of them depend on the target branch SHA, for
+		// example the one that requires the target branch commit to be an ancestor.
+		targetSHA, sourceSHA, isAncestor, err = c.mergeService.GetTargetSourceSHAs(ctx, targetRepo, pr)
+		if err != nil {
+			return nil, nil, fmt.Errorf("failed to get pull request commit SHAs for merge retry: %w", err)
+		}
+
+		ruleOut, violations, err = c.mergeService.CheckRules(ctx, protectionRules, merge.CheckRulesInput{
+			PullReq:          pr,
+			TargetRepo:       targetRepo,
+			SourceRepo:       sourceRepo,
+			Actor:            &session.Principal,
+			IsRepoOwner:      isRepoOwner,
+			IsAncestor:       isAncestor,
+			MergeMethod:      in.Method,
+			AllowBypassRules: in.BypassRules,
+		})
+		if err != nil {
+			return nil, nil, fmt.Errorf("failed to verify protection rules for merge retry: %w", err)
+		}
+
+		mqViolations, err = c.mergeQueueService.BranchInQueueViolations(ctx, targetRepo.ID, pr.TargetBranch)
+		if err != nil {
+			return nil, nil, fmt.Errorf("failed to check for merge queue existence for merge retry: %w", err)
+		}
+		violations = append(violations, mqViolations...)
+
+		if protection.IsCritical(violations) {
+			log.Ctx(ctx).Info().Msg("aborting pull request merge retry because of rule violations")
+
+			return nil, &types.MergeViolations{
+				RuleViolations: violations,
+				Message:        protection.GenerateErrorMessageForBlockingViolations(violations),
+			}, nil
+		}
+
+		deleteSourceBranch = pr.SourceRepoID != nil && pr.TargetRepoID == *pr.SourceRepoID &&
+			(in.DeleteSourceBranch || ruleOut.DeleteSourceBranch)
 	}
+
+	pr = merged.pr
+	mergeOutput := merged.output
+	isBypassed := protection.IsBypassed(violations)
+	seqBranchDeleted := merged.seqBranchDeleted
 
 	// Try to delete the source branch and insert pull request activity for it.
 	var branchDeleted bool
@@ -636,5 +629,167 @@ func (c *Controller) Merge(
 		SHA:            mergeOutput.MergeSHA.String(),
 		BranchDeleted:  branchDeleted,
 		RuleViolations: violations,
+	}, nil, nil
+}
+
+// maxMergeAttempts is how many times a merge is attempted before the caller is asked to retry.
+const maxMergeAttempts = 3
+
+// checkPullReqMergePreconditions verifies that the pull request is still in the state the merge was
+// requested for. It is checked once the lock is held, and again before every retry, because the
+// branch lock doesn't cover all writes to the pull request.
+//
+// lockedTargetBranch is the branch the merge holds the lock on, which is not necessarily the target
+// branch of the pull request anymore.
+func checkPullReqMergePreconditions(pr *types.PullReq, lockedTargetBranch string, in *MergeInput) error {
+	if pr.Merged != nil {
+		return usererror.BadRequest("Pull request already merged.")
+	}
+
+	if pr.State != enum.PullReqStateOpen {
+		return usererror.BadRequest("Pull request must be open.")
+	}
+
+	if pr.TargetBranch != lockedTargetBranch {
+		return usererror.Conflict("Pull request target branch is changed concurrently.")
+	}
+
+	if pr.SourceSHA != in.SourceSHA {
+		return usererror.Conflict("Pull request source SHA is changed concurrently.")
+	}
+
+	return nil
+}
+
+// mergeAttemptOutput is the result of a successful merge attempt.
+type mergeAttemptOutput struct {
+	pr               *types.PullReq
+	output           git.MergeOutput
+	seqBranchDeleted int64
+}
+
+// mergeOnTargetSHA creates the merge commit on top of targetSHA and moves the target branch
+// reference to it, with a compare-and-swap from targetSHA. It returns merge violations if the merge
+// is blocked by conflicts.
+//
+// If the compare-and-swap is lost, the returned error satisfies hook.IsSHAMismatchError. Nothing is
+// persisted in that case, so the caller can attempt the merge again on the new target branch SHA.
+func (c *Controller) mergeOnTargetSHA(
+	ctx context.Context,
+	targetRepo *types.RepositoryCore,
+	sourceRepo *types.RepositoryCore,
+	pr *types.PullReq,
+	in *MergeInput,
+	mergedBy *types.PrincipalInfo,
+	targetWriteParams git.WriteParams,
+	targetSHA sha.SHA,
+	sourceSHA sha.SHA,
+	violations []types.RuleViolations,
+) (mergeAttemptOutput, *types.MergeViolations, error) {
+	// commit details: author, committer and message
+	mergeInput, err := c.mergeService.PreparePullReqMergeInput(
+		pr,
+		sourceRepo,
+		targetSHA,
+		mergedBy,
+		in.Method,
+		in.Title,
+		in.Message,
+	)
+	if err != nil {
+		return mergeAttemptOutput{}, nil, fmt.Errorf("failed to prepare merge data: %w", err)
+	}
+
+	now := time.Now()
+	mergeOutput, err := c.git.Merge(ctx, &git.MergeParams{
+		WriteParams:   targetWriteParams,
+		BaseSHA:       targetSHA,
+		HeadSHA:       sourceSHA,
+		Message:       mergeInput.CommitMessage,
+		Committer:     mergeInput.Committer,
+		CommitterDate: &now,
+		Author:        mergeInput.Author,
+		AuthorDate:    &now,
+		Refs:          nil, // update no references yet, just create merge commit
+		Method:        gitenum.MergeMethod(in.Method),
+	})
+	if errors.IsInvalidArgument(err) || gitapi.IsUnrelatedHistoriesError(err) {
+		errClose := c.pullreqService.CloseBecauseNonUniqueMergeBase(ctx, targetSHA, sourceSHA, pr)
+		if errClose != nil && !errors.Is(errClose, pullreq.ErrPullReqNotOpen) {
+			return mergeAttemptOutput{}, nil,
+				fmt.Errorf("failed to close pull request after non-unique merge base: %w", errClose)
+		}
+
+		return mergeAttemptOutput{}, nil, err
+	}
+	if err != nil {
+		return mergeAttemptOutput{}, nil, fmt.Errorf("merge execution failed: %w", err)
+	}
+
+	//nolint:nestif
+	if mergeOutput.MergeSHA.String() == "" || len(mergeOutput.ConflictFiles) > 0 {
+		_, err = c.pullreqStore.UpdateMergeCheckMetadataOptLock(ctx, pr, func(pr *types.PullReq) error {
+			if pr.SourceSHA != mergeOutput.HeadSHA.String() {
+				return errors.New("source SHA has changed")
+			}
+
+			// update all Merge specific information
+			pr.MergeBaseSHA = mergeOutput.MergeBaseSHA.String()
+			pr.MergeTargetSHA = ptr.String(mergeOutput.BaseSHA.String())
+			pr.MergeSHA = nil
+			pr.UpdateMergeOutcome(in.Method, mergeOutput.ConflictFiles)
+			pr.Stats.DiffStats = types.NewDiffStats(
+				mergeOutput.CommitCount,
+				mergeOutput.ChangedFileCount,
+				mergeOutput.Additions,
+				mergeOutput.Deletions,
+			)
+			return nil
+		})
+		if err != nil {
+			// non-critical error
+			log.Ctx(ctx).Warn().Err(err).Msg("failed to update pull request with conflict files")
+		} else {
+			c.sseStreamer.Publish(ctx, targetRepo.ParentID, enum.SSETypePullReqUpdated, pr)
+		}
+
+		log.Ctx(ctx).Info().Msg("aborting pull request merge because of conflicts")
+
+		return mergeAttemptOutput{}, &types.MergeViolations{
+			ConflictFiles:  mergeOutput.ConflictFiles,
+			RuleViolations: violations,
+			// In case of conflicting files we prioritize those for the error message.
+			Message: fmt.Sprintf("Merge blocked by conflicting files: %v", mergeOutput.ConflictFiles),
+		}, nil
+	}
+
+	log.Ctx(ctx).Debug().Msgf("successfully merged PR")
+
+	// update DB and update the git references
+
+	pr, seqBranchDeleted, err := c.mergeService.TxRefAndDatabaseUpdate(
+		ctx,
+		targetWriteParams,
+		mergeInput.SourceSHA,
+		mergeInput.TargetBranch,
+		mergeInput.RefUpdates,
+		pr,
+		in.Method,
+		mergeOutput,
+		mergedBy,
+		protection.IsBypassed(violations),
+		in.BypassMessage,
+	)
+	if err != nil {
+		// The error is wrapped with %w so that the caller can still detect a lost compare-and-swap of
+		// the target branch reference with hook.IsSHAMismatchError.
+		return mergeAttemptOutput{}, nil,
+			fmt.Errorf("failed to update pull request after creating merge commit: %w", err)
+	}
+
+	return mergeAttemptOutput{
+		pr:               pr,
+		output:           mergeOutput,
+		seqBranchDeleted: seqBranchDeleted,
 	}, nil, nil
 }

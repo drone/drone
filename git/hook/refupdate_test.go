@@ -467,6 +467,54 @@ func TestRefUpdaterUpdateRefFailure(t *testing.T) {
 	}
 }
 
+func TestIsSHAMismatchError(t *testing.T) {
+	// The error of a lost compare-and-swap has to stay detectable after it was wrapped, and after it
+	// crossed a service boundary, where only its status and message survive.
+	wrapped := fmt.Errorf("failed to merge pull request: %w",
+		errors.PreconditionFailedf(SHAMismatchErrorMsg+": %s", "exit status 128: fatal: commit: "+
+			"cannot lock ref 'refs/heads/main': is at c1 but expected c2"))
+
+	tests := []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{name: "nil", err: nil},
+		{name: "unrelated error", err: errors.New("something else")},
+		{
+			name: "message without the precondition failed status",
+			err:  errors.New(SHAMismatchErrorMsg + ": cannot lock ref"),
+		},
+		{
+			name: "precondition failed without the message",
+			err:  errors.PreconditionFailed("head branch is on a different SHA"),
+		},
+		{name: "wrapped", err: wrapped, want: true},
+		{
+			name: "returned over rpc",
+			err:  errors.Format(errors.StatusPreconditionFailed, "%s", errors.Message(wrapped)),
+			want: true,
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			require.Equal(t, test.want, IsSHAMismatchError(test.err))
+		})
+	}
+
+	t.Run("error produced by git", func(t *testing.T) {
+		r := newTestRepo(t)
+		r.setRefs(map[string]string{testBranchRef: "c2"})
+
+		u, err := CreateRefUpdater(r.path)
+		require.NoError(t, err)
+
+		err = doAll(context.Background(), u, r.updates([]refChange{{testBranchRef, "c1", "c3"}}))
+		require.True(t, IsSHAMismatchError(err), "unexpected error: %v", err)
+	})
+}
+
 func TestRefUpdaterSkipUpdateRef(t *testing.T) {
 	tests := []struct {
 		name       string

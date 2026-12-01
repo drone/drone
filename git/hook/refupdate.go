@@ -28,6 +28,19 @@ import (
 	"github.com/rs/zerolog/log"
 )
 
+// SHAMismatchErrorMsg is the message of the error returned when a reference update loses its
+// compare-and-swap.
+const SHAMismatchErrorMsg = "ref update failed: SHA mismatch (optimistic locking failure)"
+
+// IsSHAMismatchError returns true if a reference update lost its compare-and-swap, because the
+// reference was moved by a concurrent write. The message is matched rather than the error value,
+// because only the status and the message survive the call to the remote git service.
+func IsSHAMismatchError(err error) bool {
+	return err != nil &&
+		errors.IsPreconditionFailed(err) &&
+		strings.Contains(err.Error(), SHAMismatchErrorMsg)
+}
+
 // CreateRefUpdater creates new RefUpdater object. Options WithHooks and WithNoUpdate can be provided.
 func CreateRefUpdater(
 	repoPath string,
@@ -256,7 +269,7 @@ func (u *RefUpdater) UpdateRef(ctx context.Context) error {
 			if cErr.IsSHAMismatchErr() {
 				// Include the git error which contains the actual SHAs
 				return errors.PreconditionFailedf(
-					"ref update failed: SHA mismatch (optimistic locking failure): %s",
+					SHAMismatchErrorMsg+": %s",
 					cErr.Error(),
 				)
 			}

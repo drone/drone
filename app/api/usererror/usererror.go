@@ -215,3 +215,8 @@ func ConflictWithPayload(message string, values ...map[string]any) *Error {
 func Conflict(message string) *Error {
 	return NewWithPayload(http.StatusConflict, message)
 }
+
+// Conflictf returns a new user facing conflict error.
+func Conflictf(format string, args ...any) *Error {
+	return Newf(http.StatusConflict, format, args...)
+}
