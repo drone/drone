@@ -19,6 +19,7 @@ import (
 
 	gitnessstore "github.com/harness/gitness/app/store"
 	"github.com/harness/gitness/types"
+	"github.com/harness/gitness/types/enum"
 )
 
 type GitnessWebhookExecutorStore struct {
@@ -35,13 +36,28 @@ func (s *GitnessWebhookExecutorStore) Find(ctx context.Context, id int64) (*type
 	return executionCore, nil
 }
 
+// listWebhooksPageSize is the page size used to read every matching webhook for a trigger.
+const listWebhooksPageSize = 100
+
 func (s *GitnessWebhookExecutorStore) ListWebhooks(
 	ctx context.Context,
 	parents []types.WebhookParentInfo,
 ) ([]*types.WebhookCore, error) {
-	webhooks, err := s.webhookStore.List(ctx, parents, &types.WebhookFilter{})
-	if err != nil {
-		return nil, err
+	var webhooks []*types.Webhook
+	for page := 1; ; page++ {
+		batch, err := s.webhookStore.List(ctx, parents, &types.WebhookFilter{
+			Page:  page,
+			Size:  listWebhooksPageSize,
+			Sort:  enum.WebhookAttrID,
+			Order: enum.OrderAsc,
+		})
+		if err != nil {
+			return nil, err
+		}
+		webhooks = append(webhooks, batch...)
+		if len(batch) < listWebhooksPageSize {
+			break
+		}
 	}
 	webhooksCore := GitnessWebhooksToWebhooksCore(webhooks)
 	return webhooksCore, nil

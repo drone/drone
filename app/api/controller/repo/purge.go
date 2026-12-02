@@ -107,7 +107,8 @@ func (c *Controller) PurgeNoAuth(
 	c.eventReporter.Deleted(
 		ctx,
 		&repoevents.DeletedPayload{
-			Base: eventBase(repo.Core(), &bootstrap.NewSystemServiceSession().Principal),
+			Base:     eventBase(repo.Core(), &bootstrap.NewSystemServiceSession().Principal),
+			RepoPath: repo.Path,
 		},
 	)
 

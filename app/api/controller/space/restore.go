@@ -83,8 +83,9 @@ func (c *Controller) Restore(
 		spacePath = paths.Concatenate(parentSpace.Path, *in.NewIdentifier)
 	}
 
+	var restoredRepos []*types.Repository
 	err = c.tx.WithTx(ctx, func(ctx context.Context) error {
-		space, err = c.restoreSpaceInnerInTx(
+		space, restoredRepos, err = c.restoreSpaceInnerInTx(
 			ctx,
 			space,
 			deletedAt,
@@ -95,6 +96,10 @@ func (c *Controller) Restore(
 	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to restore space in a tnx: %w", err)
+	}
+
+	for _, repo := range restoredRepos {
+		c.repoCtrl.ReportRestored(ctx, session, repo)
 	}
 
 	// restored spaces will be private since public access data has deleted upon deletion.
@@ -111,15 +116,15 @@ func (c *Controller) restoreSpaceInnerInTx(
 	newIdentifier *string,
 	newParentID *int64,
 	spacePath string,
-) (*types.Space, error) {
+) (*types.Space, []*types.Repository, error) {
 	// restore the target space
 	restoredSpace, err := c.restoreNoAuth(ctx, space, newIdentifier, newParentID)
 	if err != nil {
-		return nil, fmt.Errorf("failed to restore space: %w", err)
+		return nil, nil, fmt.Errorf("failed to restore space: %w", err)
 	}
 
 	if err = check.PathDepth(restoredSpace.Path, true); err != nil {
-		return nil, fmt.Errorf("path is invalid: %w", err)
+		return nil, nil, fmt.Errorf("path is invalid: %w", err)
 	}
 
 	repoCount, err := c.repoStore.Count(
@@ -128,17 +133,17 @@ func (c *Controller) restoreSpaceInnerInTx(
 		&types.RepoFilter{DeletedAt: &deletedAt, Recursive: true},
 	)
 	if err != nil {
-		return nil, fmt.Errorf("failed to count repos in space recursively: %w", err)
+		return nil, nil, fmt.Errorf("failed to count repos in space recursively: %w", err)
 	}
 
 	if err := c.resourceLimiter.RepoCount(ctx, space.ID, int(repoCount)); err != nil {
-		return nil, fmt.Errorf("resource limit exceeded: %w", limiter.ErrMaxNumReposReached)
+		return nil, nil, fmt.Errorf("resource limit exceeded: %w", limiter.ErrMaxNumReposReached)
 	}
 
 	// A restore brings the repositories' storage back, so a space that is over an
 	// enforced storage limit takes no restore either.
 	if err := limiter.RejectIfStorageOverLimit(ctx, c.resourceLimiter, space.ID); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	filter := &types.SpaceFilter{
@@ -152,7 +157,7 @@ func (c *Controller) restoreSpaceInnerInTx(
 	}
 	subSpaces, err := c.spaceStore.List(ctx, space.ID, filter)
 	if err != nil {
-		return nil, fmt.Errorf("failed to list space sub spaces recursively: %w", err)
+		return nil, nil, fmt.Errorf("failed to list space sub spaces recursively: %w", err)
 	}
 
 	var subspacePath string
@@ -161,21 +166,22 @@ func (c *Controller) restoreSpaceInnerInTx(
 		subspacePath = subspace.Path[len(space.Path):]
 
 		if err = check.PathDepth(paths.Concatenate(spacePath, subspacePath), true); err != nil {
-			return nil, fmt.Errorf("path is invalid: %w", err)
+			return nil, nil, fmt.Errorf("path is invalid: %w", err)
 		}
 
 		// identifier and parent ID of sub spaces shouldn't change.
 		_, err = c.restoreNoAuth(ctx, subspace, nil, nil)
 		if err != nil {
-			return nil, fmt.Errorf("failed to restore subspace: %w", err)
+			return nil, nil, fmt.Errorf("failed to restore subspace: %w", err)
 		}
 	}
 
-	if err := c.restoreRepositoriesNoAuth(ctx, space.ID, deletedAt); err != nil {
-		return nil, fmt.Errorf("failed to restore space repositories: %w", err)
+	restoredRepos, err := c.restoreRepositoriesNoAuth(ctx, space.ID, deletedAt)
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to restore space repositories: %w", err)
 	}
 
-	return restoredSpace, nil
+	return restoredSpace, restoredRepos, nil
 }
 
 func (c *Controller) restoreNoAuth(
@@ -211,11 +217,13 @@ func (c *Controller) restoreNoAuth(
 	return space, nil
 }
 
+// restoreRepositoriesNoAuth restores the space's repositories inside the caller's transaction and returns them; the
+// caller reports their restored events once that transaction commits.
 func (c *Controller) restoreRepositoriesNoAuth(
 	ctx context.Context,
 	spaceID int64,
 	deletedAt int64,
-) error {
+) ([]*types.Repository, error) {
 	filter := &types.RepoFilter{
 		Page:      1,
 		Size:      int(math.MaxInt),
@@ -227,16 +235,18 @@ func (c *Controller) restoreRepositoriesNoAuth(
 	}
 	repos, err := c.repoStore.List(ctx, spaceID, filter)
 	if err != nil {
-		return fmt.Errorf("failed to list space repositories: %w", err)
+		return nil, fmt.Errorf("failed to list space repositories: %w", err)
 	}
 
+	restored := make([]*types.Repository, 0, len(repos))
 	for _, repo := range repos {
-		_, err = c.repoCtrl.RestoreNoAuth(ctx, repo, nil, repo.ParentID)
+		restoredRepo, err := c.repoCtrl.RestoreNoEventNoAuth(ctx, repo, nil, repo.ParentID)
 		if err != nil {
-			return fmt.Errorf("failed to restore repository: %w", err)
+			return nil, fmt.Errorf("failed to restore repository: %w", err)
 		}
+		restored = append(restored, restoredRepo)
 	}
-	return nil
+	return restored, nil
 }
 
 func (c *Controller) getParentSpace(

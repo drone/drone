@@ -376,6 +376,37 @@ func TestDatabase_ListSizeInfos(t *testing.T) {
 	}
 }
 
+func TestRepoStore_SoftDeleteUpdatesRepo(t *testing.T) {
+	db, teardown := setupDB(t)
+	defer teardown()
+
+	principalStore, spaceStore, spacePathStore, repoStore := setupStores(t, db)
+
+	ctx := context.Background()
+
+	createUser(ctx, t, principalStore)
+	createSpace(ctx, t, spaceStore, spacePathStore, userID, 1, 0)
+	createRepo(ctx, t, repoStore, 1, 1, 0)
+
+	repo, err := repoStore.Find(ctx, 1)
+	if err != nil {
+		t.Fatalf("Find() error = %v", err)
+	}
+	version := repo.Version
+
+	const deletedAt = int64(1700000000000)
+	if err := repoStore.SoftDelete(ctx, repo, deletedAt); err != nil {
+		t.Fatalf("SoftDelete() error = %v", err)
+	}
+
+	if repo.Deleted == nil || *repo.Deleted != deletedAt {
+		t.Errorf("repo.Deleted = %v, want %d", repo.Deleted, deletedAt)
+	}
+	if repo.Version != version+1 {
+		t.Errorf("repo.Version = %d, want %d", repo.Version, version+1)
+	}
+}
+
 func createRepo(
 	ctx context.Context,
 	t *testing.T,

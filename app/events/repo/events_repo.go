@@ -139,10 +139,42 @@ func (r *Reader) RegisterSoftDeleted(
 	return events.ReaderRegisterEvent(r.innerReader, SoftDeletedEvent, fn, opts...)
 }
 
+const RestoredEvent events.EventType = "restored"
+
+type RestoredPayload struct {
+	Base
+	// RepoPath is the path after the restore, which can differ from the path at deletion.
+	RepoPath      string `json:"repo_path"`
+	DefaultBranch string `json:"default_branch"`
+	IsEmpty       bool   `json:"is_empty"`
+}
+
+func (r *Reporter) Restored(ctx context.Context, payload *RestoredPayload) {
+	if payload == nil {
+		return
+	}
+	eventID, err := events.ReporterSendEvent(r.innerReporter, ctx, RestoredEvent, payload)
+	if err != nil {
+		log.Ctx(ctx).Err(err).Msgf("failed to send repo restored event")
+		return
+	}
+
+	log.Ctx(ctx).Debug().Msgf("reported repo restored event with id '%s'", eventID)
+}
+
+func (r *Reader) RegisterRestored(
+	fn events.HandlerFunc[*RestoredPayload],
+	opts ...events.HandlerOption,
+) error {
+	return events.ReaderRegisterEvent(r.innerReader, RestoredEvent, fn, opts...)
+}
+
 const DeletedEvent events.EventType = "deleted"
 
 type DeletedPayload struct {
 	Base
+	// RepoPath is the path of the purged repository; the row no longer exists when the event is handled.
+	RepoPath string `json:"repo_path"`
 }
 
 func (r *Reporter) Deleted(ctx context.Context, payload *DeletedPayload) {

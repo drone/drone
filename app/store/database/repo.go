@@ -544,13 +544,15 @@ func (s *RepoStore) updateOptLock(
 
 // SoftDelete deletes a repo softly by setting the deleted timestamp.
 func (s *RepoStore) SoftDelete(ctx context.Context, repo *types.Repository, deletedAt int64) error {
-	_, err := s.UpdateOptLock(ctx, repo, func(r *types.Repository) error {
+	updated, err := s.UpdateOptLock(ctx, repo, func(r *types.Repository) error {
 		r.Deleted = &deletedAt
 		return nil
 	})
 	if err != nil {
 		return fmt.Errorf("failed to soft delete repo: %w", err)
 	}
+	// Callers (e.g. the soft-delete event) read Deleted and Version from the repo they passed in.
+	*repo = *updated
 	return nil
 }
 

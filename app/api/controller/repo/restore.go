@@ -23,6 +23,7 @@ import (
 	"github.com/harness/gitness/app/api/controller/limiter"
 	"github.com/harness/gitness/app/api/usererror"
 	"github.com/harness/gitness/app/auth"
+	repoevents "github.com/harness/gitness/app/events/repo"
 	"github.com/harness/gitness/errors"
 	"github.com/harness/gitness/store"
 	"github.com/harness/gitness/types"
@@ -71,15 +72,41 @@ func (c *Controller) Restore(
 		parentID = space.ID
 	}
 
-	return c.RestoreNoAuth(ctx, repo, in.NewIdentifier, parentID)
+	return c.RestoreNoAuth(ctx, session, repo, in.NewIdentifier, parentID)
 }
 
 func (c *Controller) RestoreNoAuth(
 	ctx context.Context,
+	session *auth.Session,
 	repo *types.Repository,
 	newIdentifier *string,
 	newParentID int64,
 ) (*RepositoryOutput, error) {
+	repo, err := c.RestoreNoEventNoAuth(ctx, repo, newIdentifier, newParentID)
+	if err != nil {
+		return nil, err
+	}
+
+	c.ReportRestored(ctx, session, repo)
+
+	// Repos restored as private since public access data has been deleted upon deletion.
+	repoOutput, err := GetRepoOutputWithAccess(ctx, c.repoFinder, false, repo)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get repo output: %w", err)
+	}
+
+	return repoOutput, nil
+}
+
+// RestoreNoEventNoAuth restores the repository without reporting the restored event. A caller that restores inside
+// its own transaction must call ReportRestored only after that transaction commits, because events cannot be rolled
+// back.
+func (c *Controller) RestoreNoEventNoAuth(
+	ctx context.Context,
+	repo *types.Repository,
+	newIdentifier *string,
+	newParentID int64,
+) (*types.Repository, error) {
 	var err error
 	err = c.tx.WithTx(ctx, func(ctx context.Context) error {
 		if err := c.resourceLimiter.RepoCount(ctx, newParentID, 1); err != nil {
@@ -103,11 +130,15 @@ func (c *Controller) RestoreNoAuth(
 		return nil, fmt.Errorf("failed to restore the repo: %w", err)
 	}
 
-	// Repos restored as private since public access data has been deleted upon deletion.
-	repoOutput, err := GetRepoOutputWithAccess(ctx, c.repoFinder, false, repo)
-	if err != nil {
-		return nil, fmt.Errorf("failed to get repo output: %w", err)
-	}
+	return repo, nil
+}
 
-	return repoOutput, nil
+// ReportRestored reports the restored event for a repository whose restore has been committed.
+func (c *Controller) ReportRestored(ctx context.Context, session *auth.Session, repo *types.Repository) {
+	c.eventReporter.Restored(ctx, &repoevents.RestoredPayload{
+		Base:          eventBase(repo.Core(), &session.Principal),
+		RepoPath:      repo.Path,
+		DefaultBranch: repo.DefaultBranch,
+		IsEmpty:       repo.IsEmpty,
+	})
 }
