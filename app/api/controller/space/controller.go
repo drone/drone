@@ -89,6 +89,7 @@ type Controller struct {
 	templateStore       store.TemplateStore
 	spaceStore          store.SpaceStore
 	repoStore           store.RepoStore
+	repoLangStore       store.RepoLangStore
 	principalStore      store.PrincipalStore
 	repoCtrl            *repo.Controller
 	membershipStore     store.MembershipStore
@@ -126,7 +127,7 @@ func NewController(config *types.Config, tx dbtx.Transactor, urlProvider url.Pro
 	instrumentation instrument.Service, executionStore store.ExecutionStore,
 	rulesSvc *rules.Service, usageMetricStore store.UsageMetricStore, repoIdentifierCheck check.RepoIdentifier,
 	infraProviderSvc *infraprovider.Service, favoriteStore store.FavoriteStore, autolinkSvc *autolink.Service,
-	spaceSvc *space.Service,
+	spaceSvc *space.Service, repoLangStore store.RepoLangStore,
 ) *Controller {
 	return &Controller{
 		nestedSpacesEnabled: config.NestedSpacesEnabled,
@@ -142,6 +143,7 @@ func NewController(config *types.Config, tx dbtx.Transactor, urlProvider url.Pro
 		templateStore:       templateStore,
 		spaceStore:          spaceStore,
 		repoStore:           repoStore,
+		repoLangStore:       repoLangStore,
 		principalStore:      principalStore,
 		repoCtrl:            repoCtrl,
 		membershipStore:     membershipStore,

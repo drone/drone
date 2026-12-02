@@ -22,6 +22,7 @@ import (
 	"github.com/harness/gitness/app/api/usererror"
 	"github.com/harness/gitness/app/auth"
 	"github.com/harness/gitness/app/services/autolink"
+	"github.com/harness/gitness/app/store/database"
 	"github.com/harness/gitness/types"
 	"github.com/harness/gitness/types/enum"
 
@@ -356,6 +357,48 @@ func TestCtlSpaceController_ListChildren(t *testing.T) {
 	require.NoError(t, err)
 	require.EqualValues(t, 1, count)
 	require.True(t, repos[0].IsFavorite)
+}
+
+// Filtering by language must return every matching repo and attach its full
+// language list largest-first. Without a filter the controller skips the extra
+// query, so this is the only path that populates RepositoryOutput.Languages.
+func TestCtlSpaceController_ListRepositories_LanguageFilter(t *testing.T) {
+	ctx := context.Background()
+	e := ctlNewEnv(t, true)
+	s := e.session()
+
+	goRepo := e.createRepo(t, e.root, "go-repo")
+	polyRepo := e.createRepo(t, e.root, "poly-repo")
+	pyRepo := e.createRepo(t, e.root, "python-repo")
+
+	langStore := database.NewRepoLangStore(e.db)
+	require.NoError(t, langStore.InsertByRepoID(ctx, goRepo.ID, []*types.RepoLangStat{
+		{Language: "Go", Bytes: 100, Files: 3},
+	}))
+	// poly-repo is mostly TypeScript with some Go; the output must stay largest-first.
+	require.NoError(t, langStore.InsertByRepoID(ctx, polyRepo.ID, []*types.RepoLangStat{
+		{Language: "TypeScript", Bytes: 500, Files: 10},
+		{Language: "Go", Bytes: 50, Files: 2},
+	}))
+	require.NoError(t, langStore.InsertByRepoID(ctx, pyRepo.ID, []*types.RepoLangStat{
+		{Language: "Python", Bytes: 200, Files: 5},
+	}))
+
+	// `go` (lowercase) exercises the backend's case-insensitive match end-to-end.
+	repos, count, err := e.ctrl.ListRepositories(ctx, s, "root", &types.RepoFilter{
+		Page: 1, Size: 10, Languages: []string{"go"},
+	})
+	require.NoError(t, err)
+	require.EqualValues(t, 2, count)
+
+	byIdentifier := make(map[string][]string, len(repos))
+	for _, r := range repos {
+		byIdentifier[r.Identifier] = r.Languages
+	}
+	require.Len(t, byIdentifier, 2)
+	require.Equal(t, []string{"Go"}, byIdentifier["go-repo"])
+	require.Equal(t, []string{"TypeScript", "Go"}, byIdentifier["poly-repo"])
+	require.NotContains(t, byIdentifier, "python-repo")
 }
 
 func TestCtlSpaceController_ListServiceAccounts(t *testing.T) {

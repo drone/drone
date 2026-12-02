@@ -1341,7 +1341,30 @@ func applyQueryFilter(
 
 	stmt = applyRepoTypeFilter(stmt, filter.Types)
 
+	stmt = applyLanguageFilter(stmt, filter.Languages)
+
 	return applyTagsFilter(stmt, filter, driverName)
+}
+
+// applyLanguageFilter keeps repositories using at least one of the requested
+// languages. Empty list keeps all; matching is case-insensitive and ORed.
+func applyLanguageFilter(stmt squirrel.SelectBuilder, languages []string) squirrel.SelectBuilder {
+	if len(languages) == 0 {
+		return stmt
+	}
+
+	placeholders := make([]string, len(languages))
+	args := make([]any, len(languages))
+	for i, language := range languages {
+		placeholders[i] = "?"
+		args[i] = strings.ToLower(language)
+	}
+
+	expr := "EXISTS (SELECT 1 FROM repo_languages" +
+		" WHERE repo_lang_repo_id = repositories.repo_id" +
+		" AND LOWER(repo_lang_language) IN (" + strings.Join(placeholders, ",") + "))"
+
+	return stmt.Where(squirrel.Expr(expr, args...))
 }
 
 // applyRepoTypeFilter limits the query to the requested types.

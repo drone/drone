@@ -188,7 +188,7 @@ func (e *cxrSpaceEnv) build(t *testing.T, mode cxrAuthMode) {
 		&types.Config{NestedSpacesEnabled: true}, tx, nil, cxrSSE{}, check.SpaceIdentifierDefault, authz,
 		e.spacePaths, nil, nil, nil, nil, e.spaces, e.repos, e.principals, nil, e.memberships, prList, e.spaceFinder,
 		e.repoFinder, jobRepo, exp, e.limiter, cxrPublicAccess{}, audit.New(), nil, nil, instrument.Noop{}, nil,
-		nil, database.NewUsageMetricsStore(e.db), check.RepoIdentifierDefault, nil, nil, nil, nil,
+		nil, database.NewUsageMetricsStore(e.db), check.RepoIdentifierDefault, nil, nil, nil, nil, nil,
 	)
 }
 

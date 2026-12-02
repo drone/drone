@@ -367,6 +367,41 @@ func TestPrqRepoLangStore_Lifecycle(t *testing.T) {
 	require.NoError(t, store.DeleteByRepoID(f.ctx, prqRepoMain))
 }
 
+func TestPrqRepoLangStore_ListByRepoIDs(t *testing.T) {
+	f := prqNewFixture(t)
+	store := database.NewRepoLangStore(f.db)
+
+	// empty input yields an empty map without touching the DB.
+	byRepo, err := store.ListByRepoIDs(f.ctx, nil)
+	require.NoError(t, err)
+	require.Empty(t, byRepo)
+
+	require.NoError(t, store.InsertByRepoID(f.ctx, prqRepoMain, []*types.RepoLangStat{
+		{Language: "Go", Bytes: 500, Files: 5},
+		{Language: "Python", Bytes: 900, Files: 9},
+		{Language: "C", Bytes: 500, Files: 2},
+	}))
+	require.NoError(t, store.InsertByRepoID(f.ctx, prqRepoOther, []*types.RepoLangStat{
+		{Language: "Rust", Bytes: 10, Files: 1},
+	}))
+
+	// 9999 has no languages, so it must be absent from the result map.
+	byRepo, err = store.ListByRepoIDs(f.ctx, []int64{prqRepoMain, prqRepoOther, 9999})
+	require.NoError(t, err)
+	require.Len(t, byRepo, 2)
+	require.NotContains(t, byRepo, int64(9999))
+
+	// each repo's languages are ordered by bytes descending, then by language.
+	require.Equal(t, []*types.RepoLangStat{
+		{Language: "Python", Bytes: 900, Files: 9},
+		{Language: "C", Bytes: 500, Files: 2},
+		{Language: "Go", Bytes: 500, Files: 5},
+	}, byRepo[prqRepoMain])
+	require.Equal(t, []*types.RepoLangStat{
+		{Language: "Rust", Bytes: 10, Files: 1},
+	}, byRepo[prqRepoOther])
+}
+
 func prqNewPublicKey(principalID int64, identifier, fingerprint string, created int64) *types.PublicKey {
 	return &types.PublicKey{
 		PrincipalID: principalID,
@@ -882,6 +917,7 @@ func TestPrqStores_CanceledContext(t *testing.T) {
 		},
 		"repo lang delete":     func() error { return repoLangs.DeleteByRepoID(ctx, 1) },
 		"repo lang list":       func() error { _, err := repoLangs.ListByRepoID(ctx, 1); return err },
+		"repo lang list many":  func() error { _, err := repoLangs.ListByRepoIDs(ctx, []int64{1}); return err },
 		"public key find":      func() error { _, err := publicKeys.Find(ctx, 1); return err },
 		"public key by ident":  func() error { _, err := publicKeys.FindByIdentifier(ctx, 1, "a"); return err },
 		"public key create":    func() error { return publicKeys.Create(ctx, prqNewPublicKey(1, "a", "f", 1)) },

@@ -16,6 +16,7 @@ package database
 
 import (
 	"context"
+	"strings"
 
 	"github.com/harness/gitness/store/database"
 	"github.com/harness/gitness/store/database/dbtx"
@@ -112,6 +113,52 @@ func (s *RepoLangStore) ListByRepoID(
 	}
 
 	return mapToRepoLangStats(rows), nil
+}
+
+func (s *RepoLangStore) ListByRepoIDs(
+	ctx context.Context,
+	repoIDs []int64,
+) (map[int64][]*types.RepoLangStat, error) {
+	result := make(map[int64][]*types.RepoLangStat)
+	if len(repoIDs) == 0 {
+		return result, nil
+	}
+
+	db := dbtx.GetAccessor(ctx, s.db)
+
+	placeholders := make([]string, len(repoIDs))
+	args := make([]any, len(repoIDs))
+	for i, id := range repoIDs {
+		placeholders[i] = "?"
+		args[i] = id
+	}
+
+	query := db.Rebind(`
+		SELECT
+			repo_lang_repo_id,
+			repo_lang_language,
+			repo_lang_bytes,
+			repo_lang_files
+		FROM repo_languages
+		WHERE repo_lang_repo_id IN (` + strings.Join(placeholders, ",") + `)
+		ORDER BY repo_lang_repo_id ASC, repo_lang_bytes DESC, repo_lang_language ASC`)
+
+	var rows []*repoLang
+	if err := db.SelectContext(ctx, &rows, query, args...); err != nil {
+		return nil, database.ProcessSQLErrorf(ctx, err, "Failed executing list languages by repo ids query")
+	}
+
+	// Rows arrive grouped by repo id and already sorted by size within each
+	// repo, so appending in order keeps every repo's languages largest-first.
+	for _, r := range rows {
+		result[r.RepoID] = append(result[r.RepoID], &types.RepoLangStat{
+			Language: r.Language,
+			Bytes:    r.Bytes,
+			Files:    r.Files,
+		})
+	}
+
+	return result, nil
 }
 
 func mapToInternalRepoLangs(

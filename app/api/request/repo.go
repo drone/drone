@@ -30,6 +30,7 @@ const (
 	QueryParamRepoType      = "repo_type"
 	QueryParamTag           = "tag"
 	QueryParamRepoPath      = "repo_path"
+	QueryParamLanguage      = "language"
 )
 
 func GetRepoRefFromPath(r *http.Request) (string, error) {
@@ -114,6 +115,33 @@ func ParseTagsFromQuery(r *http.Request) map[string][]string {
 	return result
 }
 
+// parseLanguagesFromQuery extracts the programming languages from the url.
+// The parameter may be repeated. Values are trimmed, empties dropped, and
+// duplicates removed. The parameter is omitted from the filter when absent,
+// so every language is returned.
+func parseLanguagesFromQuery(r *http.Request) []string {
+	langs, ok := QueryParamList(r, QueryParamLanguage)
+	if !ok {
+		return nil
+	}
+
+	result := make([]string, 0, len(langs))
+	for _, l := range langs {
+		l = strings.TrimSpace(l)
+		if l == "" {
+			continue
+		}
+		result = append(result, l)
+	}
+
+	if len(result) == 0 {
+		return nil
+	}
+
+	slices.Sort(result)
+	return slices.Compact(result)
+}
+
 // ParseRepoFilter extracts the repository filter from the url.
 func ParseRepoFilter(r *http.Request, session *auth.Session) (*types.RepoFilter, error) {
 	// recursive is optional to get all repos in a space and its subspaces recursively.
@@ -168,5 +196,6 @@ func ParseRepoFilter(r *http.Request, session *auth.Session) (*types.RepoFilter,
 		OnlyFavoritesFor:  onlyFavoritesFor,
 		Types:             parseRepoTypes(r),
 		Tags:              ParseTagsFromQuery(r),
+		Languages:         parseLanguagesFromQuery(r),
 	}, nil
 }

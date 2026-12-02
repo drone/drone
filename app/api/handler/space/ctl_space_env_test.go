@@ -163,7 +163,7 @@ func ctlNewEnv(t *testing.T) *ctlEnv {
 		nil, b.memberships, nil, b.spaceFinder, b.repoFinder, nil, nil, limiter.NewResourceLimiter(), pa,
 		audit.New(), nil, labelSvc, instrument.Noop{}, executionStore, rulesSvc,
 		database.NewUsageMetricsStore(b.db), check.RepoIdentifierDefault, nil,
-		database.NewFavoriteStore(b.db), autolinkSvc, spaceSvc,
+		database.NewFavoriteStore(b.db), autolinkSvc, spaceSvc, database.NewRepoLangStore(b.db),
 	)
 
 	e := &ctlEnv{

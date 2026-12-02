@@ -136,3 +136,55 @@ func TestParseTagsFromQuery(t *testing.T) {
 		})
 	}
 }
+
+func TestParseLanguagesFromQuery(t *testing.T) {
+	tests := []struct {
+		name     string
+		query    string
+		expected []string
+	}{
+		{
+			name:     "no languages",
+			query:    "",
+			expected: nil,
+		},
+		{
+			name:     "single language",
+			query:    "language=Go",
+			expected: []string{"Go"},
+		},
+		{
+			name:     "multiple languages sorted",
+			query:    "language=TypeScript&language=Go",
+			expected: []string{"Go", "TypeScript"},
+		},
+		{
+			name:     "duplicates deduped",
+			query:    "language=Go&language=Go",
+			expected: []string{"Go"},
+		},
+		{
+			name:     "values trimmed and empties dropped",
+			query:    "language=+Go+&language=+&language=",
+			expected: []string{"Go"},
+		},
+		{
+			name:     "only empty values yields nil",
+			query:    "language=&language=+",
+			expected: nil,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			u, _ := url.Parse("http://example.com/?" + tt.query)
+			req := &http.Request{URL: u}
+
+			got := parseLanguagesFromQuery(req)
+
+			if !reflect.DeepEqual(got, tt.expected) {
+				t.Errorf("expected %#v, got %#v", tt.expected, got)
+			}
+		})
+	}
+}

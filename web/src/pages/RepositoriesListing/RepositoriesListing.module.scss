@@ -138,6 +138,30 @@
   }
 }
 
+.languages {
+  flex-wrap: nowrap;
+  align-items: center;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.languageDot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.clearLanguage {
+  cursor: pointer;
+  color: var(--grey-400);
+
+  &:hover {
+    color: var(--grey-700);
+  }
+}
+
 .progressBar {
   opacity: 0.7;
 }

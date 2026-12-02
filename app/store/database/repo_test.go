@@ -18,6 +18,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strconv"
 	"testing"
 
@@ -263,6 +264,87 @@ func TestDatabase_List_RepoType(t *testing.T) {
 	}
 }
 
+func TestDatabase_List_Language(t *testing.T) {
+	db, teardown := setupDB(t)
+	defer teardown()
+
+	principalStore, spaceStore, spacePathStore, repoStore := setupStores(t, db)
+	repoLangStore := database.NewRepoLangStore(db)
+
+	ctx := context.Background()
+
+	createUser(ctx, t, principalStore)
+	createSpace(ctx, t, spaceStore, spacePathStore, userID, 1, 0)
+
+	createRepo(ctx, t, repoStore, 1, 1, 0)
+	createRepo(ctx, t, repoStore, 2, 1, 0)
+	createRepo(ctx, t, repoStore, 3, 1, 0)
+
+	insertRepoLangs(ctx, t, repoLangStore, 1, "Go")
+	insertRepoLangs(ctx, t, repoLangStore, 2, "Go", "TypeScript")
+	insertRepoLangs(ctx, t, repoLangStore, 3, "Python")
+
+	tests := []struct {
+		name      string
+		languages []string
+		want      []string
+	}{
+		{
+			name:      "single language, case-insensitive",
+			languages: []string{"go"},
+			want:      []string{"repo_1", "repo_2"},
+		},
+		{
+			name:      "secondary language of a repo",
+			languages: []string{"TypeScript"},
+			want:      []string{"repo_2"},
+		},
+		{
+			name:      "multiple languages are ORed",
+			languages: []string{"Go", "Python"},
+			want:      []string{"repo_1", "repo_2", "repo_3"},
+		},
+		{
+			name:      "unknown language matches nothing",
+			languages: []string{"Rust"},
+			want:      []string{},
+		},
+		{
+			name:      "empty filter returns every repo",
+			languages: nil,
+			want:      []string{"repo_1", "repo_2", "repo_3"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			filter := &types.RepoFilter{Languages: tt.languages}
+
+			repos, err := repoStore.List(ctx, 1, filter)
+			if err != nil {
+				t.Fatalf("failed to list repos: %v", err)
+			}
+
+			got := make([]string, len(repos))
+			for i, r := range repos {
+				got[i] = r.Identifier
+			}
+			slices.Sort(got)
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("List() identifiers = %v, want %v", got, tt.want)
+			}
+
+			count, err := repoStore.Count(ctx, 1, filter)
+			if err != nil {
+				t.Fatalf("failed to count repos: %v", err)
+			}
+			if int(count) != len(tt.want) {
+				t.Errorf("Count() = %d, want %d", count, len(tt.want))
+			}
+		})
+	}
+}
+
 func TestDatabase_List(t *testing.T) {
 	db, teardown := setupDB(t)
 	defer teardown()
@@ -426,6 +508,26 @@ func createRepo(
 	}
 	if err := repoStore.Create(ctx, &repo); err != nil {
 		t.Fatalf("failed to create repo %v", err)
+	}
+}
+
+// insertRepoLangs records the given languages for a repo so language-filter tests have data.
+func insertRepoLangs(
+	ctx context.Context,
+	t *testing.T,
+	repoLangStore *database.RepoLangStore,
+	repoID int64,
+	languages ...string,
+) {
+	t.Helper()
+
+	stats := make([]*types.RepoLangStat, len(languages))
+	for i, language := range languages {
+		stats[i] = &types.RepoLangStat{Language: language, Bytes: 1, Files: 1}
+	}
+
+	if err := repoLangStore.InsertByRepoID(ctx, repoID, stats); err != nil {
+		t.Fatalf("failed to insert repo languages: %v", err)
 	}
 }
 

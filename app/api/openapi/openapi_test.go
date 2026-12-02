@@ -13,3 +13,21 @@
 // limitations under the License.
 
 package openapi
+
+import (
+	"testing"
+)
+
+// TestGenerate builds the full OpenAPI specification. It exercises every
+// per-area registration helper (spaceOperations, repoOperations, ...), which
+// is the only path that runs the package-level parameter registrations such as
+// the repo language query parameter wired into the listRepos operation.
+func TestGenerate(t *testing.T) {
+	spec := NewOpenAPIService().Generate()
+	if spec == nil {
+		t.Fatal("Generate() returned a nil spec")
+	}
+	if _, ok := spec.Paths.MapOfPathItemValues["/spaces/{space_ref}/repos"]; !ok {
+		t.Fatal("generated spec is missing the listRepos path")
+	}
+}

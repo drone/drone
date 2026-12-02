@@ -85,20 +85,31 @@ func (c *Controller) ListRepositoriesNoAuth(
 		return []*repoCtrl.RepositoryOutput{}, 0, nil
 	}
 
+	repoIDs := make([]int64, len(repos))
+	for i, repo := range repos {
+		repoIDs[i] = repo.ID
+	}
+
 	favoritesMap := make(map[int64]bool)
 	// We will initialize favoritesMap only in the case when favorites filter is not applied
 	// and use the session's principal id in the case to populate the favoritesMap.
 	// TODO: [CODE-4005] fix the filters to either add OnlyFavorites as boolean or use OnlyFavoritesFor everywhere.
 	if filter.OnlyFavoritesFor == nil {
-		// Get repo IDs
-		repoIDs := make([]int64, len(repos))
-		for i, repo := range repos {
-			repoIDs[i] = repo.ID
-		}
-		// Get favorites
 		favoritesMap, err = c.favoriteStore.Map(ctx, principalID, enum.ResourceTypeRepo, repoIDs)
 		if err != nil {
 			return nil, 0, fmt.Errorf("fetch favorite repos for principal %d failed: %w", principalID, err)
+		}
+	}
+
+	// Only when the caller filters by language do we expand the full per-repo
+	// language list (ordered largest-first). Without a filter each repo shows
+	// just its major language (the repositories.repo_language column), so we
+	// skip the extra query entirely.
+	languagesMap := make(map[int64][]*types.RepoLangStat)
+	if len(filter.Languages) > 0 {
+		languagesMap, err = c.repoLangStore.ListByRepoIDs(ctx, repoIDs)
+		if err != nil {
+			return nil, 0, fmt.Errorf("failed to fetch languages for repos in space %d: %w", spaceID, err)
 		}
 	}
 
@@ -116,6 +127,14 @@ func (c *Controller) ListRepositoriesNoAuth(
 		// We will populate the IsFavorite as true if the favorites filter is applied
 		// otherwise take the value out from the favoritesMap.
 		repoOut.IsFavorite = filter.OnlyFavoritesFor != nil || favoritesMap[repo.ID]
+
+		if stats := languagesMap[repo.ID]; len(stats) > 0 {
+			names := make([]string, len(stats))
+			for i, stat := range stats {
+				names[i] = stat.Language
+			}
+			repoOut.Languages = names
+		}
 
 		reposOut[idx] = repoOut
 	}

@@ -278,6 +278,32 @@ var QueryParameterTagRepo = openapi3.ParameterOrRef{
 	},
 }
 
+// QueryParameterRepoLanguage filters repositories by programming language, repeated like repo type.
+// Matching is case-insensitive and a repository matches if it uses any of the given languages.
+var QueryParameterRepoLanguage = openapi3.ParameterOrRef{
+	Parameter: &openapi3.Parameter{
+		Name: request.QueryParamLanguage,
+		In:   openapi3.ParameterInQuery,
+		Description: ptr.String("The programming language used to filter the repositories. " +
+			"Repeat the parameter to include more than one language. " +
+			"Matching is case-insensitive and a repository matches if it uses any of the given languages. " +
+			"Omit the parameter to return repositories regardless of language."),
+		Required: ptr.Bool(false),
+		Schema: &openapi3.SchemaOrRef{
+			Schema: &openapi3.Schema{
+				Type: ptrSchemaType(openapi3.SchemaTypeArray),
+				Items: &openapi3.SchemaOrRef{
+					Schema: &openapi3.Schema{
+						Type: ptrSchemaType(openapi3.SchemaTypeString),
+					},
+				},
+			},
+		},
+		Style:   ptr.String(string(openapi3.EncodingStyleForm)),
+		Explode: ptr.Bool(true),
+	},
+}
+
 var QueryParameterQueryUsergroup = openapi3.ParameterOrRef{
 	Parameter: &openapi3.Parameter{
 		Name:        request.QueryParamQuery,
@@ -483,7 +509,7 @@ func spaceOperations(reflector *openapi3.Reflector) {
 	opRepos.WithMapOfAnything(map[string]any{"operationId": "listRepos"})
 	opRepos.WithParameters(queryParameterQueryRepo, queryParameterSortRepo, queryParameterOrder,
 		QueryParameterPage, QueryParameterLimit, QueryParameterRecursive, queryParameterOnlyFavorites,
-		QueryParameterRepoType, QueryParameterTagRepo)
+		QueryParameterRepoType, QueryParameterTagRepo, QueryParameterRepoLanguage)
 	_ = reflector.SetRequest(&opRepos, new(spaceRequest), http.MethodGet)
 	_ = reflector.SetJSONResponse(&opRepos, []repo.RepositoryOutput{}, http.StatusOK)
 	_ = reflector.SetJSONResponse(&opRepos, new(usererror.Error), http.StatusInternalServerError)

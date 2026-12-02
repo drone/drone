@@ -16,6 +16,7 @@
 
 /* eslint-disable */
 // This is an auto-generated file
+export declare const clearLanguage: string
 export declare const comingSoonContainer: string
 export declare const desc: string
 export declare const favorite: string
@@ -26,6 +27,8 @@ export declare const featureText: string
 export declare const featureTitle: string
 export declare const iconContainer: string
 export declare const input: string
+export declare const languageDot: string
+export declare const languages: string
 export declare const launchIcon: string
 export declare const layout: string
 export declare const main: string

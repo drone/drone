@@ -85,6 +85,10 @@ type Repository struct {
 
 	Language string `json:"language,omitempty" yaml:"language"`
 
+	// Languages lists every programming language detected in the repository,
+	// ordered by size (largest first). Empty if the repo was never analyzed.
+	Languages []string `json:"languages,omitempty" yaml:"languages"`
+
 	// LOC is the scc source-lines-of-code count (excludes blank and comment
 	// lines) for the default branch.
 	LOC int64 `json:"loc" yaml:"loc" description:"source lines of code on the default branch"`
@@ -147,6 +151,9 @@ type RepoFilter struct {
 	// Types limits the result to these repository types. Empty means every type.
 	// RepoTypeNormal matches native repositories, which are stored with a null type.
 	Types []enum.RepoType `json:"repo_type,omitempty"`
+	// Languages limits the result to repositories that use at least one of these
+	// programming languages. Matching is case-insensitive. Empty means every language.
+	Languages []string `json:"languages,omitempty"`
 
 	Identifiers []string `json:"-"`
 }

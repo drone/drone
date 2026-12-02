@@ -360,6 +360,14 @@ type (
 			ctx context.Context,
 			repoID int64,
 		) ([]*types.RepoLangStat, error)
+
+		// ListByRepoIDs returns the languages of several repositories at once,
+		// keyed by repo id. Each repo's languages are ordered by size (largest
+		// first). Repos without languages are absent from the map.
+		ListByRepoIDs(
+			ctx context.Context,
+			repoIDs []int64,
+		) (map[int64][]*types.RepoLangStat, error)
 	}
 
 	LinkedRepoStore interface {
