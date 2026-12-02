@@ -18,6 +18,8 @@ import (
 	"bytes"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/harness/gitness/errors"
@@ -69,4 +71,52 @@ func TestArchive_ExistingTreeish(t *testing.T) {
 	params := ArchiveParams{Format: ArchiveFormatTar, Treeish: "HEAD"}
 	require.NoError(t, (&Git{}).Archive(t.Context(), repoPath, params, buf))
 	assert.NotZero(t, buf.Len())
+}
+
+// TestArchive_ClientErrors asserts that client-caused git failures are typed 4xx errors rather than internal errors.
+func TestArchive_ClientErrors(t *testing.T) {
+	requireGit(t)
+
+	repoPath := initRepoWithCommit(t)
+	blob := runGit(t, repoPath, "rev-parse", "HEAD:a.txt")
+	runGit(t, repoPath, "tag", "-a", "-m", "x", "blobtag", blob)
+
+	tests := []struct {
+		name    string
+		treeish string
+		paths   []string
+		check   func(error) bool
+	}{
+		{name: "blob sha", treeish: blob, check: errors.IsInvalidArgument},
+		{name: "tag pointing to blob", treeish: "blobtag", check: errors.IsInvalidArgument},
+		{name: "missing object sha", treeish: strings.Repeat("0", 40), check: errors.IsNotFound},
+		{name: "path not in tree", treeish: "HEAD", paths: []string{"nope"}, check: errors.IsNotFound},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			params := ArchiveParams{Format: ArchiveFormatTar, Treeish: tt.treeish, Paths: tt.paths}
+			err := (&Git{}).Archive(t.Context(), repoPath, params, &bytes.Buffer{})
+			require.Error(t, err)
+			assert.True(t, tt.check(err), "unexpected error type: %v", err)
+		})
+	}
+}
+
+// TestArchive_MissingTreeObjectStaysInternal asserts that a repository missing the tree of an otherwise
+// valid commit keeps returning an internal error. Git reports it with the same "not a tree object"
+// message as an unarchivable treeish, but classifying it as a 4xx would stop githa from failing over
+// to another replica and would hide the corruption from 5xx alerting.
+func TestArchive_MissingTreeObjectStaysInternal(t *testing.T) {
+	requireGit(t)
+
+	repoPath := initRepoWithCommit(t)
+	treeSHA := runGit(t, repoPath, "rev-parse", "HEAD^{tree}")
+	treeObject := filepath.Join(repoPath, ".git", "objects", treeSHA[:2], treeSHA[2:])
+	require.NoError(t, os.Remove(treeObject), "the tree object has to be loose for this test to corrupt it")
+
+	params := ArchiveParams{Format: ArchiveFormatTar, Treeish: "HEAD"}
+	err := (&Git{}).Archive(t.Context(), repoPath, params, &bytes.Buffer{})
+	require.Error(t, err)
+	assert.False(t, errors.IsInvalidArgument(err), "corruption must not be reported as bad request: %v", err)
+	assert.False(t, errors.IsNotFound(err), "corruption must not be reported as not found: %v", err)
 }

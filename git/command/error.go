@@ -93,6 +93,18 @@ func (e *Error) NotOurRef() (string, bool) {
 
 var reNotOurRef = regexp.MustCompile(`upload-pack: not our ref ([a-fA-F0-9]+)`)
 
+// IsNotTreeObject returns true if git was given an object that is not a tree or commit-ish (or is missing).
+// e.g. `git archive <blob-sha>` -> fatal: not a tree object: <sha>.
+func (e *Error) IsNotTreeObject() bool {
+	return strings.Contains(strings.ToLower(e.Error()), "not a tree object")
+}
+
+// IsPathspecNoMatch returns true if git was given a pathspec that matched nothing.
+// e.g. `git archive HEAD nope` -> fatal: pathspec 'nope' did not match any files.
+func (e *Error) IsPathspecNoMatch() bool {
+	return strings.Contains(e.Error(), "did not match any files")
+}
+
 func (e *Error) IsInvalidRefErr() bool {
 	return strings.Contains(e.Error(), "not a valid ref")
 }

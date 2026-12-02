@@ -15,6 +15,7 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -190,11 +191,61 @@ func (g *Git) Archive(ctx context.Context, repoPath string, params ArchiveParams
 	cmd.Add(command.WithArg(params.Paths...))
 
 	if err := cmd.Run(ctx, command.WithDir(repoPath), command.WithStdout(w)); err != nil {
-		if cmdErr := command.AsError(err); cmdErr != nil && cmdErr.IsUnknownRevision() {
-			return errors.NotFoundf("revision %q not found", params.Treeish)
+		if cmdErr := command.AsError(err); cmdErr != nil {
+			switch {
+			case cmdErr.IsUnknownRevision():
+				return errors.NotFoundf("revision %q not found", params.Treeish)
+			case cmdErr.IsPathspecNoMatch():
+				// git archive fails if any one of the pathspecs matches nothing, not only if all of them do.
+				return errors.NotFoundf("one or more of the requested paths don't exist in revision %q",
+					params.Treeish)
+			case cmdErr.IsNotTreeObject():
+				return classifyNotTreeObject(ctx, repoPath, params.Treeish, err)
+			}
 		}
 		return fmt.Errorf("failed to archive repository: %w", err)
 	}
 
 	return nil
+}
+
+// classifyNotTreeObject turns a "not a tree object" failure of git archive into the matching error type.
+// Git reports that message both when the caller's treeish points to an object that can't be archived
+// (e.g. a blob, or a tag pointing to one) and when the repository itself is missing the tree of an
+// otherwise valid commit. Only the former is the caller's fault - the latter has to stay an internal
+// error, so that replica failover and 5xx alerting still kick in on a corrupt or incomplete replica.
+func classifyNotTreeObject(ctx context.Context, repoPath string, treeish string, archiveErr error) error {
+	objectType, err := resolveObjectType(ctx, repoPath, treeish)
+	if err != nil {
+		if cmdErr := command.AsError(err); cmdErr != nil && cmdErr.IsUnknownRevision() {
+			return errors.NotFoundf("revision %q not found", treeish)
+		}
+		// the type is unknown, so the archive failure can't be blamed on the caller.
+		return fmt.Errorf("failed to archive repository: %w", archiveErr)
+	}
+
+	switch objectType {
+	case GitObjectTypeBlob, GitObjectTypeTag:
+		return errors.InvalidArgumentf("revision %q points to a %s, which can't be archived",
+			treeish, objectType)
+	case GitObjectTypeCommit, GitObjectTypeTree:
+		// the treeish is archivable, so git failed for a reason that isn't the caller's fault.
+	}
+
+	return fmt.Errorf("failed to archive repository: %w", archiveErr)
+}
+
+// resolveObjectType returns the type of the object a revision points to, peeling annotated tags.
+func resolveObjectType(ctx context.Context, repoPath string, rev string) (GitObjectType, error) {
+	cmd := command.New("cat-file",
+		command.WithFlag("-t"),
+		command.WithArg(rev+"^{}"),
+	)
+
+	output := &bytes.Buffer{}
+	if err := cmd.Run(ctx, command.WithDir(repoPath), command.WithStdout(output)); err != nil {
+		return "", fmt.Errorf("failed to resolve object type of %q: %w", rev, err)
+	}
+
+	return ParseGitObjectType(strings.TrimSpace(output.String()))
 }
