@@ -17,10 +17,12 @@ package notification
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 
 	pullreqevents "github.com/harness/gitness/app/events/pullreq"
 	"github.com/harness/gitness/app/services/notification/mailer"
+	"github.com/harness/gitness/events"
 	"github.com/harness/gitness/types"
 )
 
@@ -45,6 +47,19 @@ func NewMailClient(mailer mailer.Mailer) MailClient {
 	}
 }
 
+// send sends the email and converts permanent delivery failures into discard errors,
+// so the stream consumer acknowledges the event instead of retrying it.
+func (m MailClient) send(ctx context.Context, email mailer.Payload) error {
+	if len(email.ToRecipients) == 0 {
+		return nil // nobody eligible to notify
+	}
+	err := m.Mailer.Send(ctx, email)
+	if errors.Is(err, mailer.ErrPermanentDeliveryFailure) {
+		return events.NewDiscardEventError(err)
+	}
+	return err
+}
+
 func (m MailClient) SendCommentPRAuthor(
 	ctx context.Context,
 	recipients []*types.PrincipalInfo,
@@ -61,7 +76,7 @@ func (m MailClient) SendCommentPRAuthor(
 			pullreqevents.CommentCreatedEvent, err)
 	}
 
-	return m.Mailer.Send(ctx, *email)
+	return m.send(ctx, *email)
 }
 func (m MailClient) SendCommentMentions(
 	ctx context.Context,
@@ -79,7 +94,7 @@ func (m MailClient) SendCommentMentions(
 			pullreqevents.CommentCreatedEvent, err)
 	}
 
-	return m.Mailer.Send(ctx, *email)
+	return m.send(ctx, *email)
 }
 func (m MailClient) SendCommentParticipants(
 	ctx context.Context,
@@ -97,7 +112,7 @@ func (m MailClient) SendCommentParticipants(
 			pullreqevents.CommentCreatedEvent, err)
 	}
 
-	return m.Mailer.Send(ctx, *email)
+	return m.send(ctx, *email)
 }
 
 func (m MailClient) SendReviewerAdded(
@@ -116,7 +131,7 @@ func (m MailClient) SendReviewerAdded(
 			pullreqevents.ReviewerAddedEvent, err)
 	}
 
-	return m.Mailer.Send(ctx, *email)
+	return m.send(ctx, *email)
 }
 
 func (m MailClient) SendReviewersAdded(
@@ -134,7 +149,7 @@ func (m MailClient) SendReviewersAdded(
 		return fmt.Errorf("failed to generate mail requests after processing reviewers added event: %w", err)
 	}
 
-	return m.Mailer.Send(ctx, *email)
+	return m.send(ctx, *email)
 }
 
 func (m MailClient) SendUserGroupReviewerAdded(
@@ -153,7 +168,7 @@ func (m MailClient) SendUserGroupReviewerAdded(
 			pullreqevents.UserGroupReviewerAdded, err)
 	}
 
-	return m.Mailer.Send(ctx, *email)
+	return m.send(ctx, *email)
 }
 
 func (m MailClient) SendPullReqBranchUpdated(
@@ -172,7 +187,7 @@ func (m MailClient) SendPullReqBranchUpdated(
 			pullreqevents.BranchUpdatedEvent, err)
 	}
 
-	return m.Mailer.Send(ctx, *email)
+	return m.send(ctx, *email)
 }
 
 func (m MailClient) SendReviewSubmitted(
@@ -188,7 +203,7 @@ func (m MailClient) SendReviewSubmitted(
 			err,
 		)
 	}
-	return m.Mailer.Send(ctx, *email)
+	return m.send(ctx, *email)
 }
 
 func (m MailClient) SendPullReqStateChanged(
@@ -204,7 +219,7 @@ func (m MailClient) SendPullReqStateChanged(
 		)
 	}
 
-	return m.Mailer.Send(ctx, *email)
+	return m.send(ctx, *email)
 }
 
 func GetSubjectPullRequest(
@@ -251,9 +266,12 @@ func GenerateEmailFromPayload(
 }
 
 func RetrieveEmailsFromPrincipals(principals []*types.PrincipalInfo) []string {
-	emails := make([]string, len(principals))
-	for i, principal := range principals {
-		emails[i] = principal.Email
+	emails := make([]string, 0, len(principals))
+	for _, principal := range principals {
+		if principal.Email == "" {
+			continue // a recipient without an address makes the mail service reject the whole request
+		}
+		emails = append(emails, principal.Email)
 	}
 	return emails
 }

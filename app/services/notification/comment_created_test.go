@@ -427,8 +427,7 @@ func TestProcessCommentCreatedEvent_CodeCommentRejected(t *testing.T) {
 
 	_, _, _, _, err := svc.processCommentCreatedEvent(
 		context.Background(), buildCommentCreatedEvent())
-	require.Error(t, err)
-	require.Contains(t, err.Error(), "code-comments are not supported")
+	require.ErrorIs(t, err, errCodeCommentsNotSupported)
 }
 
 func TestProcessCommentCreatedEvent_MentionTextReplaced(t *testing.T) {
@@ -581,4 +580,29 @@ func TestNotifyCommentCreated_ServiceAccountAuthorSkipped(t *testing.T) {
 	event := buildCommentCreatedEvent()
 	err := svc.notifyCommentCreated(context.Background(), event)
 	require.NoError(t, err)
+}
+
+func TestNotifyCommentCreated_CodeCommentIsSkipped(t *testing.T) {
+	t.Parallel()
+
+	author := &types.PrincipalInfo{ID: 1, Type: gitnessenum.PrincipalTypeUser}
+	commenter := &types.PrincipalInfo{ID: 2, Type: gitnessenum.PrincipalTypeUser}
+	activity := &types.PullReqActivity{
+		ID:        99,
+		Type:      gitnessenum.PullReqActivityTypeCodeComment,
+		CreatedBy: commenter.ID,
+	}
+	notifClient := &testNotificationClient{}
+
+	svc := buildFullSvc(author, commenter,
+		&principalInfoCacheMapStub{result: map[int64]*types.PrincipalInfo{}},
+		&pullReqActivityStoreStub{activity: activity},
+		notifClient,
+	)
+
+	// the event must be acked (nil) so the consumer doesn't retry a permanent condition.
+	err := svc.notifyCommentCreated(context.Background(), buildCommentCreatedEvent())
+	require.NoError(t, err)
+	require.Empty(t, notifClient.reviewersAddedCalls)
+	require.Empty(t, notifClient.reviewerAddedCalls)
 }

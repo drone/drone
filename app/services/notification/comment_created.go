@@ -16,6 +16,7 @@ package notification
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -25,8 +26,12 @@ import (
 	"github.com/harness/gitness/types"
 	gitnessenum "github.com/harness/gitness/types/enum"
 
+	"github.com/rs/zerolog/log"
 	"golang.org/x/exp/maps"
 )
+
+// errCodeCommentsNotSupported is a permanent condition: code-comments never trigger notifications.
+var errCodeCommentsNotSupported = errors.New("code-comments are not supported currently")
 
 type CommentPayload struct {
 	Base      *BasePullReqPayload
@@ -39,6 +44,14 @@ func (s *Service) notifyCommentCreated(
 	event *events.Event[*pullreqevents.CommentCreatedPayload],
 ) error {
 	payload, mentions, participants, author, err := s.processCommentCreatedEvent(ctx, event)
+	if errors.Is(err, errCodeCommentsNotSupported) {
+		// permanent condition: retrying can't change the activity type, so ack the event.
+		log.Ctx(ctx).Debug().
+			Int64("pullreq_id", event.Payload.PullReqID).
+			Int64("activity_id", event.Payload.ActivityID).
+			Msg("skipping comment-created event: code-comments are not supported")
+		return nil
+	}
 	if err != nil {
 		return fmt.Errorf(
 			"failed to process %s event for pullReqID %d: %w",
@@ -112,7 +125,7 @@ func (s *Service) processCommentCreatedEvent(
 	}
 
 	if activity.Type != gitnessenum.PullReqActivityTypeComment {
-		return nil, nil, nil, nil, fmt.Errorf("code-comments are not supported currently")
+		return nil, nil, nil, nil, errCodeCommentsNotSupported
 	}
 
 	commenter, err := s.principalInfoView.Find(ctx, activity.CreatedBy)

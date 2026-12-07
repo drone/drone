@@ -17,9 +17,11 @@ package notification
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/harness/gitness/app/services/notification/mailer"
+	"github.com/harness/gitness/events"
 	"github.com/harness/gitness/types"
 
 	"github.com/stretchr/testify/require"
@@ -137,4 +139,54 @@ func TestSendReviewersAdded_SingleRecipient(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, stub.calls, 1)
 	require.Equal(t, []string{"carol@example.com"}, stub.calls[0].ToRecipients)
+}
+
+func TestSend_PermanentFailureIsDiscarded(t *testing.T) {
+	t.Parallel()
+
+	stub := &mailerStub{err: fmt.Errorf("ineligible: %w", mailer.ErrPermanentDeliveryFailure)}
+	client := NewMailClient(stub)
+	recipients := []*types.PrincipalInfo{{ID: 2, Email: "alice@example.com"}}
+	payload := &ReviewersAddedPayload{Base: buildBasePayload()}
+
+	err := client.SendReviewersAdded(context.Background(), recipients, payload)
+
+	require.Error(t, err)
+	require.ErrorIs(t, err, events.NewDiscardEventError(nil))
+	require.ErrorIs(t, err, mailer.ErrPermanentDeliveryFailure)
+}
+
+func TestSend_TransientFailureIsRetryable(t *testing.T) {
+	t.Parallel()
+
+	stub := &mailerStub{err: errors.New("connection refused")}
+	client := NewMailClient(stub)
+	recipients := []*types.PrincipalInfo{{ID: 2, Email: "alice@example.com"}}
+	payload := &ReviewersAddedPayload{Base: buildBasePayload()}
+
+	err := client.SendReviewersAdded(context.Background(), recipients, payload)
+
+	require.Error(t, err)
+	require.NotErrorIs(t, err, events.NewDiscardEventError(nil))
+}
+
+func TestSend_SkipsRecipientsWithoutEmail(t *testing.T) {
+	t.Parallel()
+
+	stub := &mailerStub{}
+	client := NewMailClient(stub)
+	payload := &ReviewersAddedPayload{Base: buildBasePayload()}
+
+	err := client.SendReviewersAdded(context.Background(), []*types.PrincipalInfo{
+		{ID: 2, Email: ""},
+		{ID: 3, Email: "bob@example.com"},
+	}, payload)
+	require.NoError(t, err)
+	require.Len(t, stub.calls, 1)
+	require.Equal(t, []string{"bob@example.com"}, stub.calls[0].ToRecipients)
+
+	stub.calls = nil
+	err = client.SendReviewersAdded(context.Background(), []*types.PrincipalInfo{{ID: 2}}, payload)
+	require.NoError(t, err)
+	require.Empty(t, stub.calls)
 }

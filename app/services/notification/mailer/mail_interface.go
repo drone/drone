@@ -16,6 +16,7 @@ package mailer
 
 import (
 	"context"
+	"errors"
 
 	gomail "gopkg.in/mail.v2"
 )
@@ -23,6 +24,10 @@ import (
 const (
 	mailContentType = "text/html"
 )
+
+// ErrPermanentDeliveryFailure is wrapped by Mailer implementations when delivery can never succeed
+// (e.g. no eligible recipients), so callers don't retry.
+var ErrPermanentDeliveryFailure = errors.New("permanent mail delivery failure")
 
 type Mailer interface {
 	Send(ctx context.Context, mailPayload Payload) error
