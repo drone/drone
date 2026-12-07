@@ -151,7 +151,7 @@ func (d *svaListDeps) service() *ListService {
 		d.prs,
 		d.checks,
 		finder,
-		label.New(nil, nil, nil, nil, d.labels, nil, nil, refcache.SpaceFinder{}),
+		label.New(nil, nil, nil, nil, d.labels, nil, nil, refcache.SpaceFinder{}, nil),
 		protection.NewManager(d.rules),
 	)
 }

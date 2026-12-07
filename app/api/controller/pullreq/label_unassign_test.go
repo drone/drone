@@ -80,6 +80,7 @@ func TestUnassignLabel(t *testing.T) {
 				nil,
 				nil,
 				refcache.SpaceFinder{},
+				nil,
 			)
 
 			pullreq := &types.PullReq{ID: pullreqID, Number: pullreqNum}

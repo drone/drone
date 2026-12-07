@@ -319,7 +319,7 @@ func cprSetup(t *testing.T) *cprEnv {
 	labelSuggestionStore := database.NewPullReqLabelSuggestionStore(db)
 	labelSvc := label.New(
 		tx, spaceStore, labelStore, labelValueStore, labelAssignStore, labelSuggestionStore,
-		principalInfoCache, spaceFinder)
+		principalInfoCache, spaceFinder, nil)
 
 	ruleStore := database.NewRuleStore(db, principalInfoCache)
 	protectionManager, err := protection.ProvideManager(ruleStore)

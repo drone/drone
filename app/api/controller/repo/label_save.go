@@ -19,6 +19,7 @@ import (
 	"fmt"
 
 	"github.com/harness/gitness/app/auth"
+	labelsvc "github.com/harness/gitness/app/services/label"
 	"github.com/harness/gitness/types"
 	"github.com/harness/gitness/types/enum"
 )
@@ -40,7 +41,9 @@ func (c *Controller) SaveLabel(
 	}
 
 	labelWithValues, err := c.labelSvc.Save(
-		ctx, session.Principal.ID, nil, &repo.ID, in)
+		ctx, session.Principal.ID, nil, &repo.ID, in,
+		labelsvc.WithRepoAudit(session.Principal, repo),
+	)
 	if err != nil {
 		return nil, fmt.Errorf("failed to save label: %w", err)
 	}

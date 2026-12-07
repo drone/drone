@@ -19,7 +19,10 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/harness/gitness/audit"
 	"github.com/harness/gitness/types"
+
+	"github.com/rs/zerolog/log"
 )
 
 func (s *Service) DefineValue(
@@ -27,6 +30,7 @@ func (s *Service) DefineValue(
 	principalID int64,
 	labelID int64,
 	in *types.DefineValueInput,
+	auditOpts ...AuditOption,
 ) (*types.LabelValue, error) {
 	labelValue := newLabelValue(principalID, labelID, in)
 
@@ -43,7 +47,40 @@ func (s *Service) DefineValue(
 		return nil, err
 	}
 
+	s.auditValue(ctx, auditOpts, audit.ActionCreated, labelID, nil, labelValue)
+
 	return labelValue, nil
+}
+
+// auditValue resolves the label key (best-effort) and logs a value event.
+func (s *Service) auditValue(
+	ctx context.Context,
+	auditOpts []AuditOption,
+	action audit.Action,
+	labelID int64,
+	oldObj, newObj *types.LabelValue,
+) {
+	if s.auditService == nil || len(auditOpts) == 0 {
+		return
+	}
+	label, err := s.labelStore.FindByID(ctx, labelID)
+	if err != nil {
+		log.Ctx(ctx).Warn().Err(err).Int64("label.id", labelID).
+			Msg("failed to resolve label for audit log")
+		return
+	}
+	value := newObj
+	if value == nil {
+		value = oldObj
+	}
+	var o, n any
+	if oldObj != nil {
+		o = oldObj
+	}
+	if newObj != nil {
+		n = newObj
+	}
+	s.logAudit(ctx, auditOpts, action, label.Key, value.Value, o, n)
 }
 
 func applyValueChanges(
@@ -80,13 +117,24 @@ func (s *Service) UpdateValue(
 	labelID int64,
 	value string,
 	in *types.UpdateValueInput,
+	auditOpts ...AuditOption,
 ) (*types.LabelValue, error) {
 	labelValue, err := s.labelValueStore.FindByLabelID(ctx, labelID, value)
 	if err != nil {
 		return nil, fmt.Errorf("failed to find label value: %w", err)
 	}
 
-	return s.updateValue(ctx, principalID, labelValue, in)
+	oldCopy := *labelValue
+	updated, err := s.updateValue(ctx, principalID, labelValue, in)
+	if err != nil {
+		return nil, err
+	}
+
+	if updated.Updated != oldCopy.Updated || updated.Value != oldCopy.Value || updated.Color != oldCopy.Color {
+		s.auditValue(ctx, auditOpts, audit.ActionUpdated, labelID, &oldCopy, updated)
+	}
+
+	return updated, nil
 }
 
 func (s *Service) updateValue(
@@ -151,11 +199,14 @@ func (s *Service) DeleteValue(
 	spaceID, repoID *int64,
 	labelKey string,
 	value string,
+	auditOpts ...AuditOption,
 ) error {
 	label, err := s.labelStore.Find(ctx, spaceID, repoID, labelKey)
 	if err != nil {
 		return err
 	}
+
+	old, findErr := s.labelValueStore.FindByLabelID(ctx, label.ID, value)
 
 	err = s.tx.WithTx(ctx, func(ctx context.Context) error {
 		if err := s.labelValueStore.Delete(ctx, label.ID, value); err != nil {
@@ -168,6 +219,10 @@ func (s *Service) DeleteValue(
 	})
 	if err != nil {
 		return err
+	}
+
+	if findErr == nil {
+		s.logAudit(ctx, auditOpts, audit.ActionDeleted, label.Key, value, old, nil)
 	}
 
 	return nil

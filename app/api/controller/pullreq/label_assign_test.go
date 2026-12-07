@@ -72,6 +72,7 @@ func TestAssignLabel_DeleteSuggestionNotFound_InsideTransaction(t *testing.T) {
 		suggestionStore,
 		nil,
 		refcache.SpaceFinder{},
+		nil,
 	)
 
 	pullreq := &types.PullReq{ID: pullreqID, Number: pullreqNum}

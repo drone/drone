@@ -19,6 +19,7 @@ import (
 	"fmt"
 
 	"github.com/harness/gitness/app/auth"
+	labelsvc "github.com/harness/gitness/app/services/label"
 	"github.com/harness/gitness/types"
 	"github.com/harness/gitness/types/enum"
 )
@@ -40,7 +41,9 @@ func (c *Controller) DefineLabel(
 	}
 
 	label, err := c.labelSvc.Define(
-		ctx, session.Principal.ID, &space.ID, nil, in)
+		ctx, session.Principal.ID, &space.ID, nil, in,
+		labelsvc.WithSpaceAudit(session.Principal, space),
+	)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create space label: %w", err)
 	}

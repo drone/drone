@@ -73,6 +73,7 @@ func TestUnassignFromPullReq(t *testing.T) {
 				nil,
 				nil,
 				refcache.SpaceFinder{},
+				nil,
 			)
 
 			repoIDCopy := repoID

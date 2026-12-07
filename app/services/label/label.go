@@ -21,14 +21,33 @@ import (
 	"time"
 
 	"github.com/harness/gitness/app/store/database"
+	"github.com/harness/gitness/audit"
 	"github.com/harness/gitness/errors"
 	"github.com/harness/gitness/store"
 	"github.com/harness/gitness/types"
+	"github.com/harness/gitness/types/enum"
 )
 
 const labelScopeRepo = int64(0)
 
 func (s *Service) Define(
+	ctx context.Context,
+	principalID int64,
+	spaceID, repoID *int64,
+	in *types.DefineLabelInput,
+	auditOpts ...AuditOption,
+) (*types.Label, error) {
+	label, err := s.define(ctx, principalID, spaceID, repoID, in)
+	if err != nil {
+		return nil, err
+	}
+
+	s.logAudit(ctx, auditOpts, audit.ActionCreated, label.Key, "", nil, label)
+
+	return label, nil
+}
+
+func (s *Service) define(
 	ctx context.Context,
 	principalID int64,
 	spaceID, repoID *int64,
@@ -59,13 +78,23 @@ func (s *Service) Update(
 	spaceID, repoID *int64,
 	key string,
 	in *types.UpdateLabelInput,
+	auditOpts ...AuditOption,
 ) (*types.Label, error) {
 	label, err := s.labelStore.Find(ctx, spaceID, repoID, key)
 	if err != nil {
 		return nil, fmt.Errorf("failed to find repo label: %w", err)
 	}
 
-	return s.update(ctx, principalID, label, in)
+	label, old, err := s.update(ctx, principalID, label, in)
+	if err != nil {
+		return nil, err
+	}
+
+	if old != nil {
+		s.logAudit(ctx, auditOpts, audit.ActionUpdated, old.Key, "", old, label)
+	}
+
+	return label, nil
 }
 
 func (s *Service) update(
@@ -73,18 +102,19 @@ func (s *Service) update(
 	principalID int64,
 	label *types.Label,
 	in *types.UpdateLabelInput,
-) (*types.Label, error) {
+) (*types.Label, *types.Label, error) {
+	oldCopy := *label
 	label, hasChanges := applyChanges(principalID, label, in)
 	if !hasChanges {
-		return label, nil
+		return label, nil, nil
 	}
 
 	err := s.labelStore.Update(ctx, label)
 	if err != nil {
-		return nil, fmt.Errorf("failed to update label: %w", err)
+		return nil, nil, fmt.Errorf("failed to update label: %w", err)
 	}
 
-	return label, nil
+	return label, &oldCopy, nil
 }
 
 //nolint:gocognit
@@ -93,8 +123,12 @@ func (s *Service) Save(
 	principalID int64,
 	spaceID, repoID *int64,
 	in *types.SaveInput,
+	auditOpts ...AuditOption,
 ) (*types.LabelWithValues, error) {
 	var label *types.Label
+	var oldLabel *types.Label
+	var created bool
+	var oldValues []*types.LabelValue
 	var valuesToReturn []*types.LabelValue
 	var err error
 
@@ -104,16 +138,17 @@ func (s *Service) Save(
 			if !errors.Is(err, store.ErrResourceNotFound) {
 				return err
 			}
-			label, err = s.Define(ctx, principalID, spaceID, repoID, &in.Label.DefineLabelInput)
+			label, err = s.define(ctx, principalID, spaceID, repoID, &in.Label.DefineLabelInput)
 			if err != nil {
 				return err
 			}
+			created = true
 		} else {
 			if err := checkLabelInScope(spaceID, repoID, label); err != nil {
 				return err
 			}
 
-			label, err = s.update(ctx, principalID, label, &types.UpdateLabelInput{
+			label, oldLabel, err = s.update(ctx, principalID, label, &types.UpdateLabelInput{
 				Key:         &in.Label.Key,
 				Type:        &in.Label.Type,
 				Description: &in.Label.Description,
@@ -136,8 +171,11 @@ func (s *Service) Save(
 		if err != nil {
 			return err
 		}
+		oldValues = make([]*types.LabelValue, len(existingValues))
 		existingValuesMap := make(map[int64]*types.LabelValue, len(existingValues))
-		for _, value := range existingValues {
+		for i, value := range existingValues {
+			oldCopy := *value
+			oldValues[i] = &oldCopy
 			existingValuesMap[value.ID] = value
 		}
 
@@ -201,10 +239,38 @@ func (s *Service) Save(
 		return nil, fmt.Errorf("failed to save label: %w", err)
 	}
 
-	return &types.LabelWithValues{
+	out := &types.LabelWithValues{
 		Label:  *label,
 		Values: valuesToReturn,
-	}, nil
+	}
+
+	s.auditSave(ctx, auditOpts, created, oldLabel, oldValues, out)
+
+	return out, nil
+}
+
+// auditSave emits Created when the label is new, otherwise Updated (label or values changed).
+func (s *Service) auditSave(
+	ctx context.Context,
+	auditOpts []AuditOption,
+	created bool,
+	oldLabel *types.Label,
+	oldValues []*types.LabelValue,
+	out *types.LabelWithValues,
+) {
+	if created {
+		s.logAudit(ctx, auditOpts, audit.ActionCreated, out.Key, "", nil, out)
+		return
+	}
+	if oldLabel == nil {
+		if sameValues(oldValues, out.Values) {
+			return
+		}
+		l := out.Label
+		oldLabel = &l
+	}
+	s.logAudit(ctx, auditOpts, audit.ActionUpdated, out.Key, "",
+		&types.LabelWithValues{Label: *oldLabel, Values: oldValues}, out)
 }
 
 func (s *Service) Find(
@@ -345,8 +411,19 @@ func (s *Service) Delete(
 	ctx context.Context,
 	spaceID, repoID *int64,
 	key string,
+	auditOpts ...AuditOption,
 ) error {
-	return s.labelStore.Delete(ctx, spaceID, repoID, key)
+	old, findErr := s.labelStore.Find(ctx, spaceID, repoID, key)
+
+	if err := s.labelStore.Delete(ctx, spaceID, repoID, key); err != nil {
+		return err
+	}
+
+	if findErr == nil {
+		s.logAudit(ctx, auditOpts, audit.ActionDeleted, key, "", old, nil)
+	}
+
+	return nil
 }
 
 func newLabel(
@@ -412,4 +489,28 @@ func checkLabelInScope(
 	}
 
 	return nil
+}
+
+// sameValues reports whether both lists hold the same values (ID, value, color), ignoring order.
+func sameValues(a, b []*types.LabelValue) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	type key struct {
+		id    int64
+		value string
+		color enum.LabelColor
+	}
+	seen := make(map[key]int, len(a))
+	for _, v := range a {
+		seen[key{v.ID, v.Value, v.Color}]++
+	}
+	for _, v := range b {
+		k := key{v.ID, v.Value, v.Color}
+		if seen[k] == 0 {
+			return false
+		}
+		seen[k]--
+	}
+	return true
 }

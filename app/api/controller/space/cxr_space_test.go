@@ -181,7 +181,7 @@ func (e *cxrSpaceEnv) build(t *testing.T, mode cxrAuthMode) {
 	pCache := cache.ProvidePrincipalInfoCache(database.NewPrincipalInfoView(e.db))
 	labelSvc := label.New(
 		tx, e.spaces, database.NewLabelStore(e.db), database.NewLabelValueStore(e.db),
-		database.NewPullReqLabelStore(e.db), database.NewPullReqLabelSuggestionStore(e.db), pCache, e.spaceFinder)
+		database.NewPullReqLabelStore(e.db), database.NewPullReqLabelSuggestionStore(e.db), pCache, e.spaceFinder, nil)
 	prList := pullreq.NewListService(tx, nil, authz, e.spaces, e.prStore, nil, e.repoFinder, labelSvc, nil)
 
 	e.ctrl = NewController(

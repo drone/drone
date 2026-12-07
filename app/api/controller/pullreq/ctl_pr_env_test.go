@@ -92,6 +92,7 @@ func ctlNewEnv(t *testing.T) *ctlEnv {
 	labelSvc := label.New(
 		b.tx, b.spaces, database.NewLabelStore(b.db), database.NewLabelValueStore(b.db),
 		database.NewPullReqLabelStore(b.db), database.NewPullReqLabelSuggestionStore(b.db), pCache, b.spaceFinder,
+		nil,
 	)
 
 	ctrl := NewController(

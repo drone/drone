@@ -333,6 +333,7 @@ type svcEnv struct {
 	values *svcValueStore
 	assign *svcAssignStore
 	spaces *svcSpaceStore
+	audit  *svcAuditService
 }
 
 func svcNewEnv() *svcEnv {
@@ -346,7 +347,8 @@ func svcNewEnv() *svcEnv {
 		10: {ID: 10, Path: "root/space"},
 		11: {ID: 11, Path: "root"},
 	}}, nil, nil, cache.Evictor[*types.SpaceCore]{})
-	env.svc = New(svcTx{}, env.spaces, env.labels, env.values, env.assign, nil, nil, finder)
+	env.audit = &svcAuditService{}
+	env.svc = New(svcTx{}, env.spaces, env.labels, env.values, env.assign, nil, nil, finder, env.audit)
 	return env
 }
 

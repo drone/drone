@@ -17,6 +17,7 @@ package label
 import (
 	"github.com/harness/gitness/app/services/refcache"
 	"github.com/harness/gitness/app/store"
+	"github.com/harness/gitness/audit"
 	"github.com/harness/gitness/store/database/dbtx"
 
 	"github.com/google/wire"
@@ -35,9 +36,10 @@ func ProvideLabel(
 	pullreqLabelSuggestionStore store.PullReqLabelSuggestionStore,
 	principalInfoCache store.PrincipalInfoCache,
 	spaceFinder refcache.SpaceFinder,
+	auditService audit.Service,
 ) *Service {
 	return New(
 		tx, spaceStore, labelStore, labelValueStore, pullReqLabelStore,
-		pullreqLabelSuggestionStore, principalInfoCache, spaceFinder,
+		pullreqLabelSuggestionStore, principalInfoCache, spaceFinder, auditService,
 	)
 }

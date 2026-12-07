@@ -19,6 +19,7 @@ import (
 	"fmt"
 
 	"github.com/harness/gitness/app/auth"
+	labelsvc "github.com/harness/gitness/app/services/label"
 	"github.com/harness/gitness/types/enum"
 )
 
@@ -35,7 +36,10 @@ func (c *Controller) DeleteLabelValue(
 		return fmt.Errorf("failed to acquire access to repo: %w", err)
 	}
 
-	if err := c.labelSvc.DeleteValue(ctx, nil, &repo.ID, key, value); err != nil {
+	if err := c.labelSvc.DeleteValue(
+		ctx, nil, &repo.ID, key, value,
+		labelsvc.WithRepoAudit(session.Principal, repo),
+	); err != nil {
 		return fmt.Errorf("failed to delete repo label value: %w", err)
 	}
 

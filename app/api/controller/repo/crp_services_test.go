@@ -134,7 +134,7 @@ func (s *crpLabelValueStore) Count(context.Context, int64, types.ListQueryFilter
 }
 
 func crpWithLabels(e *crpEnv, labels *crpLabelStore, values *crpLabelValueStore) {
-	e.c.labelSvc = label.New(crpTx{}, nil, labels, values, nil, nil, nil, e.c.spaceFinder)
+	e.c.labelSvc = label.New(crpTx{}, nil, labels, values, nil, nil, nil, e.c.spaceFinder, nil)
 }
 
 func TestCrpLabels(t *testing.T) {

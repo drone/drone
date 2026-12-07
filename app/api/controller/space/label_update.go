@@ -19,6 +19,7 @@ import (
 	"fmt"
 
 	"github.com/harness/gitness/app/auth"
+	labelsvc "github.com/harness/gitness/app/services/label"
 	"github.com/harness/gitness/types"
 	"github.com/harness/gitness/types/enum"
 )
@@ -40,7 +41,10 @@ func (c *Controller) UpdateLabel(
 		return nil, fmt.Errorf("failed to sanitize input: %w", err)
 	}
 
-	label, err := c.labelSvc.Update(ctx, session.Principal.ID, &space.ID, nil, key, in)
+	label, err := c.labelSvc.Update(
+		ctx, session.Principal.ID, &space.ID, nil, key, in,
+		labelsvc.WithSpaceAudit(session.Principal, space),
+	)
 	if err != nil {
 		return nil, fmt.Errorf("failed to update space label: %w", err)
 	}

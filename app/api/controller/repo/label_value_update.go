@@ -19,6 +19,7 @@ import (
 	"fmt"
 
 	"github.com/harness/gitness/app/auth"
+	labelsvc "github.com/harness/gitness/app/services/label"
 	"github.com/harness/gitness/types"
 	"github.com/harness/gitness/types/enum"
 )
@@ -47,7 +48,9 @@ func (c *Controller) UpdateLabelValue(
 	}
 
 	labelValue, err := c.labelSvc.UpdateValue(
-		ctx, session.Principal.ID, label.ID, value, in)
+		ctx, session.Principal.ID, label.ID, value, in,
+		labelsvc.WithRepoAudit(session.Principal, repo),
+	)
 	if err != nil {
 		return nil, fmt.Errorf("failed to update repo label value: %w", err)
 	}

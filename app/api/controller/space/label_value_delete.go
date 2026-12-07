@@ -19,6 +19,7 @@ import (
 	"fmt"
 
 	"github.com/harness/gitness/app/auth"
+	labelsvc "github.com/harness/gitness/app/services/label"
 	"github.com/harness/gitness/types/enum"
 )
 
@@ -35,7 +36,10 @@ func (c *Controller) DeleteLabelValue(
 		return fmt.Errorf("failed to acquire access to space: %w", err)
 	}
 
-	if err := c.labelSvc.DeleteValue(ctx, &space.ID, nil, key, value); err != nil {
+	if err := c.labelSvc.DeleteValue(
+		ctx, &space.ID, nil, key, value,
+		labelsvc.WithSpaceAudit(session.Principal, space),
+	); err != nil {
 		return fmt.Errorf("failed to delete space label value: %w", err)
 	}
 

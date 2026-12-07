@@ -364,7 +364,7 @@ func initSystem(ctx context.Context, config *types.Config) (*server.System, erro
 	labelValueStore := database.ProvideLabelValueStore(db)
 	pullReqLabelAssignmentStore := database.ProvidePullReqLabelStore(db)
 	pullReqLabelSuggestionStore := database.ProvidePullReqLabelSuggestionStore(db)
-	labelService := label.ProvideLabel(transactor, spaceStore, labelStore, labelValueStore, pullReqLabelAssignmentStore, pullReqLabelSuggestionStore, principalInfoCache, spaceFinder)
+	labelService := label.ProvideLabel(transactor, spaceStore, labelStore, labelValueStore, pullReqLabelAssignmentStore, pullReqLabelSuggestionStore, principalInfoCache, spaceFinder, auditService)
 	instrumentService := instrument.ProvideService()
 	userGroupStore := database.ProvideUserGroupStore(db)
 	usergroupService := usergroup.ProvideService()
