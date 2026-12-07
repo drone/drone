@@ -15,6 +15,7 @@
 package manager
 
 import (
+	"github.com/harness/gitness/app/auth/authz"
 	events "github.com/harness/gitness/app/events/pipeline"
 	"github.com/harness/gitness/app/pipeline/converter"
 	"github.com/harness/gitness/app/pipeline/file"
@@ -54,12 +55,13 @@ func ProvideExecutionManager(
 	stageStore store.StageStore,
 	stepStore store.StepStore,
 	userStore store.PrincipalStore,
+	authorizer authz.Authorizer,
 	publicAccess publicaccess.Service,
 	reporter *events.Reporter,
 ) ExecutionManager {
 	return New(config, executionStore, pipelineStore, urlProvider, sseStreamer, fileService, converterService,
 		logStore, logStream, checkStore, repoStore, scheduler, secretStore,
-		stageStore, stepStore, userStore, publicAccess, *reporter)
+		stageStore, stepStore, userStore, authorizer, publicAccess, *reporter)
 }
 
 // ProvideExecutionClient provides a client implementation to interact with the execution manager.

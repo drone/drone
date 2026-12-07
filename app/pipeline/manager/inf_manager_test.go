@@ -89,6 +89,8 @@ type infManagerHarness struct {
 	conv       *infConverter
 	access     *infPublicAccess
 	sse        *mocksse.Streamer
+	users      *fakePrincipalStore
+	authz      *fakeAuthorizer
 	mgr        *Manager
 }
 
@@ -110,10 +112,14 @@ func infNewManagerHarness() *infManagerHarness {
 		conv:      &infConverter{},
 		access:    &infPublicAccess{},
 		sse:       &mocksse.Streamer{},
+		users:     testPrincipalStore(),
+		// By default the actor of an execution may access the "token" secret.
+		authz: &fakeAuthorizer{allowed: map[string]bool{"token": true}},
 	}
 	h.sse.On("Publish", mock.Anything, mock.Anything, mock.Anything).Return()
 	h.mgr = New(&types.Config{}, h.executions, h.pipelines, infURLProvider{}, h.sse, h.files, h.conv,
-		h.logs, h.logz, h.checks, h.repos, h.sched, h.secrets, h.stages, h.steps, nil, h.access, infReporter())
+		h.logs, h.logz, h.checks, h.repos, h.sched, h.secrets, h.stages, h.steps, h.users, h.authz, h.access,
+		infReporter())
 	return h
 }
 
@@ -216,7 +222,9 @@ func TestInfManager_Details(t *testing.T) {
 	t.Run("collects everything the runner needs", func(t *testing.T) {
 		h := infNewManagerHarness()
 		h.access.public = true
-		h.wireDetails(&types.Execution{ID: 2, RepoID: 3, PipelineID: 5, After: "abc", Event: enum.TriggerEventPush})
+		h.wireDetails(&types.Execution{
+			ID: 2, RepoID: 3, PipelineID: 5, After: "abc", Event: enum.TriggerEventPush, CreatedBy: testPusherID,
+		})
 		h.secrets.secrets = []*types.Secret{{Identifier: "token", Data: "value"}}
 
 		details, err := h.mgr.Details(ctx, 1)
@@ -230,6 +238,30 @@ func TestInfManager_Details(t *testing.T) {
 		require.Equal(t, "git.example.invalid", details.Netrc.Machine)
 		require.NotEmpty(t, details.Netrc.Login)
 		require.Equal(t, 3, strings.Count(details.Netrc.Password, ".")+1, "password is a JWT")
+	})
+	t.Run("push by an actor without secret_access does not receive secret values", func(t *testing.T) {
+		h := infNewManagerHarness()
+		h.authz.allowed = nil
+		h.wireDetails(&types.Execution{
+			ID: 2, RepoID: 3, PipelineID: 5, After: "abc", Event: enum.TriggerEventPush, CreatedBy: testPusherID,
+		})
+		h.secrets.secrets = []*types.Secret{{Identifier: "token", Data: "value"}}
+		details, err := h.mgr.Details(ctx, 1)
+		require.NoError(t, err)
+		require.Equal(t, "token", details.Secrets[0].Identifier)
+		require.Empty(t, details.Secrets[0].Data)
+		require.Equal(t, 1, h.authz.calls)
+		require.Equal(t, testPusherID, h.authz.gotSession.Principal.ID)
+	})
+	t.Run("push without a recorded actor does not receive secret values", func(t *testing.T) {
+		h := infNewManagerHarness()
+		h.wireDetails(&types.Execution{ID: 2, RepoID: 3, PipelineID: 5, After: "abc", Event: enum.TriggerEventPush})
+		h.secrets.secrets = []*types.Secret{{Identifier: "token", Data: "value"}}
+		details, err := h.mgr.Details(ctx, 1)
+		require.NoError(t, err)
+		require.Equal(t, "token", details.Secrets[0].Identifier)
+		require.Empty(t, details.Secrets[0].Data)
+		require.Zero(t, h.authz.calls)
 	})
 	t.Run("pull requests do not receive secret values", func(t *testing.T) {
 		h := infNewManagerHarness()

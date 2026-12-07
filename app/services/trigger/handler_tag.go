@@ -18,7 +18,6 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/harness/gitness/app/bootstrap"
 	gitevents "github.com/harness/gitness/app/events/git"
 	"github.com/harness/gitness/app/pipeline/triggerer"
 	"github.com/harness/gitness/events"
@@ -30,7 +29,7 @@ func (s *Service) handleEventTagCreated(ctx context.Context,
 	hook := &triggerer.Hook{
 		Trigger:     enum.TriggerHook,
 		Action:      enum.TriggerActionTagCreated,
-		TriggeredBy: bootstrap.NewSystemServiceSession().Principal.ID,
+		TriggeredBy: hookPrincipalID(event.Payload.PrincipalID),
 		Ref:         event.Payload.Ref,
 		Before:      event.Payload.SHA,
 		After:       event.Payload.SHA,
@@ -49,7 +48,7 @@ func (s *Service) handleEventTagUpdated(ctx context.Context,
 	hook := &triggerer.Hook{
 		Trigger:     enum.TriggerHook,
 		Action:      enum.TriggerActionTagUpdated,
-		TriggeredBy: bootstrap.NewSystemServiceSession().Principal.ID,
+		TriggeredBy: hookPrincipalID(event.Payload.PrincipalID),
 		Ref:         event.Payload.Ref,
 		Before:      event.Payload.OldSHA,
 		After:       event.Payload.NewSHA,

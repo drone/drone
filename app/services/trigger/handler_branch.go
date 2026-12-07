@@ -31,6 +31,15 @@ func ExtractBranch(ref string) string {
 	return strings.TrimPrefix(ref, "refs/heads/")
 }
 
+// hookPrincipalID returns the principal that caused the git event, falling back to the
+// system principal when the event is unattributed.
+func hookPrincipalID(principalID int64) int64 {
+	if principalID == 0 {
+		return bootstrap.NewSystemServiceSession().Principal.ID
+	}
+	return principalID
+}
+
 func (s *Service) handleEventBranchCreated(ctx context.Context,
 	event *events.Event[*gitevents.BranchCreatedPayload]) error {
 	hook := &triggerer.Hook{
@@ -38,7 +47,7 @@ func (s *Service) handleEventBranchCreated(ctx context.Context,
 		Action:      enum.TriggerActionBranchCreated,
 		Ref:         event.Payload.Ref,
 		Source:      ExtractBranch(event.Payload.Ref),
-		TriggeredBy: bootstrap.NewSystemServiceSession().Principal.ID,
+		TriggeredBy: hookPrincipalID(event.Payload.PrincipalID),
 		Target:      ExtractBranch(event.Payload.Ref),
 		After:       event.Payload.SHA,
 	}
@@ -57,7 +66,7 @@ func (s *Service) handleEventBranchUpdated(ctx context.Context,
 		Ref:         event.Payload.Ref,
 		Before:      event.Payload.OldSHA,
 		After:       event.Payload.NewSHA,
-		TriggeredBy: bootstrap.NewSystemServiceSession().Principal.ID,
+		TriggeredBy: hookPrincipalID(event.Payload.PrincipalID),
 		Source:      ExtractBranch(event.Payload.Ref),
 		Target:      ExtractBranch(event.Payload.Ref),
 	}

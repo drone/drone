@@ -22,9 +22,12 @@ import (
 	"net/url"
 	"time"
 
+	"github.com/harness/gitness/app/auth"
+	"github.com/harness/gitness/app/auth/authz"
 	"github.com/harness/gitness/app/bootstrap"
 	events "github.com/harness/gitness/app/events/pipeline"
 	"github.com/harness/gitness/app/jwt"
+	"github.com/harness/gitness/app/paths"
 	"github.com/harness/gitness/app/pipeline/converter"
 	"github.com/harness/gitness/app/pipeline/file"
 	"github.com/harness/gitness/app/pipeline/scheduler"
@@ -153,6 +156,8 @@ type Manager struct {
 	// Webhook store.WebhookSender
 
 	publicAccess publicaccess.Service
+	// authorizer is used to decide whether the actor of an execution may receive raw secret values.
+	authorizer authz.Authorizer
 	// events reporter
 	reporter events.Reporter
 }
@@ -174,6 +179,7 @@ func New(
 	stageStore store.StageStore,
 	stepStore store.StepStore,
 	userStore store.PrincipalStore,
+	authorizer authz.Authorizer,
 	publicAccess publicaccess.Service,
 	reporter events.Reporter,
 ) *Manager {
@@ -194,6 +200,7 @@ func New(
 		Stages:           stageStore,
 		Steps:            stepStore,
 		Users:            userStore,
+		authorizer:       authorizer,
 		publicAccess:     publicAccess,
 		reporter:         reporter,
 	}
@@ -336,9 +343,9 @@ func (m *Manager) Details(ctx context.Context, stageID int64) (*ExecutionContext
 		return nil, err
 	}
 
-	// Withhold raw secret values from pull requests: the runner expands secret
-	// expressions before the masking- and policy-aware compiler lookup runs.
-	secrets = sanitizeSecretsForExecution(secrets, execution)
+	// Release raw secret values only to executions whose actor holds secret_access: the runner
+	// expands secret expressions before the masking- and policy-aware compiler lookup runs.
+	secrets = m.secretsForExecution(ctx, repo, execution, secrets)
 
 	// Fetch contents of YAML from the execution ref at the pipeline config path.
 	file, err := m.FileService.Get(noContext, repo, pipeline.ConfigPath, execution.After) //nolint:contextcheck
@@ -386,18 +393,86 @@ func (m *Manager) Details(ctx context.Context, stageID int64) (*ExecutionContext
 	}, nil
 }
 
-// sanitizeSecretsForExecution strips raw secret values for pull request
-// executions, keeping identifiers so expression lookups resolve to empty.
-func sanitizeSecretsForExecution(secrets []*types.Secret, execution *types.Execution) []*types.Secret {
-	if execution == nil || execution.Event != enum.TriggerEventPullRequest {
+// secretsForExecution returns the secrets handed to the runner. The runner expands secret
+// expressions before masking, so raw values are released only to executions whose actor
+// holds secret_access on each secret; all others get identifiers without data, which makes
+// expression lookups resolve to empty. Any failure to establish the actor's permissions
+// withholds the values (fail closed).
+func (m *Manager) secretsForExecution(
+	ctx context.Context,
+	repo *types.Repository,
+	execution *types.Execution,
+	secrets []*types.Secret,
+) []*types.Secret {
+	if len(secrets) == 0 || execution == nil {
 		return secrets
 	}
 
-	sanitized := make([]*types.Secret, len(secrets))
-	for i, secret := range secrets {
-		sanitized[i] = secret.CopyWithoutData()
+	// Pull request executions never receive raw values, regardless of who opened the pull request.
+	if execution.Event == enum.TriggerEventPullRequest {
+		return withholdSecretValues(secrets, nil)
 	}
-	return sanitized
+
+	// Executions without an attributable actor (including ones queued before the trigger handlers
+	// recorded the pusher, which carry the system principal) are not authorized to read secrets.
+	actorID := execution.CreatedBy
+	if actorID == 0 || actorID == bootstrap.NewSystemServiceSession().Principal.ID {
+		return withholdSecretValues(secrets, nil)
+	}
+
+	principal, err := m.Users.Find(ctx, actorID)
+	if err != nil {
+		log.Ctx(ctx).Warn().Err(err).Int64("principal_id", actorID).
+			Msg("manager: withholding secrets, cannot find execution actor")
+		return withholdSecretValues(secrets, nil)
+	}
+	if principal.Blocked {
+		log.Ctx(ctx).Warn().Int64("principal_id", actorID).
+			Msg("manager: withholding secrets, execution actor is blocked")
+		return withholdSecretValues(secrets, nil)
+	}
+
+	// Secrets are listed from the parent space of the repository, which is the scope to check against.
+	parentPath, _, err := paths.DisectLeaf(repo.Path)
+	if err != nil {
+		log.Ctx(ctx).Warn().Err(err).Str("repo.path", repo.Path).
+			Msg("manager: withholding secrets, cannot resolve parent space")
+		return withholdSecretValues(secrets, nil)
+	}
+
+	permissionChecks := make([]types.PermissionCheck, len(secrets))
+	for i, secret := range secrets {
+		permissionChecks[i] = types.PermissionCheck{
+			Scope:      types.Scope{SpacePath: parentPath},
+			Resource:   types.Resource{Type: enum.ResourceTypeSecret, Identifier: secret.Identifier},
+			Permission: enum.PermissionSecretAccess,
+		}
+	}
+
+	session := &auth.Session{Principal: *principal, Metadata: &auth.EmptyMetadata{}}
+	allowed, err := m.authorizer.CheckMany(ctx, session, permissionChecks...)
+	if err != nil || len(allowed) != len(secrets) {
+		log.Ctx(ctx).Warn().Err(err).Int64("principal_id", actorID).
+			Msg("manager: withholding secrets, authorization check failed")
+		return withholdSecretValues(secrets, nil)
+	}
+
+	return withholdSecretValues(secrets, allowed)
+}
+
+// withholdSecretValues returns a copy of the secrets in which the data of every secret that is
+// not marked as allowed is removed. A nil allowed slice withholds the data of all secrets.
+// Identifiers are always kept so that expression lookups resolve.
+func withholdSecretValues(secrets []*types.Secret, allowed []bool) []*types.Secret {
+	out := make([]*types.Secret, len(secrets))
+	for i, secret := range secrets {
+		if allowed != nil && allowed[i] {
+			out[i] = secret
+			continue
+		}
+		out[i] = secret.CopyWithoutData()
+	}
+	return out
 }
 
 func (m *Manager) createNetrc(repo *types.Repository) (*Netrc, error) {
