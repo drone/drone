@@ -454,7 +454,7 @@ func TestSvbNewService(t *testing.T) {
 
 		svc, err := NewService(
 			ctx, cfg, nil, nil, nil, nil, checkFactory, prFactory,
-			refcache.RepoFinder{}, nil, nil, nil, nil, nil, nil, nil,
+			refcache.RepoFinder{}, nil, nil, nil, nil, nil, nil, nil, nil,
 		)
 		require.NoError(t, err)
 		require.NotNil(t, svc)
@@ -471,7 +471,7 @@ func TestSvbNewService(t *testing.T) {
 
 		_, err = NewService(
 			ctx, cfg, nil, nil, nil, nil, checkFactory, prFactory,
-			refcache.RepoFinder{}, nil, nil, nil, nil, nil, nil, nil,
+			refcache.RepoFinder{}, nil, nil, nil, nil, nil, nil, nil, nil,
 		)
 		require.ErrorIs(t, err, errSvbBoom)
 	})
@@ -486,7 +486,7 @@ func TestSvbNewService(t *testing.T) {
 
 		_, err = NewService(
 			ctx, cfg, nil, nil, nil, nil, checkFactory, prFactory,
-			refcache.RepoFinder{}, nil, nil, nil, nil, nil, nil, nil,
+			refcache.RepoFinder{}, nil, nil, nil, nil, nil, nil, nil, nil,
 		)
 		require.ErrorIs(t, err, errSvbBoom)
 	})

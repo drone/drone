@@ -52,6 +52,12 @@ func (s *Service) autoMerge(ctx context.Context, pr *types.PullReq) error {
 		Int64("pullreq_number", pr.Number).
 		Logger()
 
+	ctx, err := s.enrich(ctx, pr)
+	if err != nil {
+		log.Warn().Err(err).Msg("failed to prepare the context for auto merge")
+		return err
+	}
+
 	autoMerge, err := s.autoMergeStore.Find(ctx, pr.ID)
 	if errors.Is(err, gitness_store.ErrResourceNotFound) {
 		log.Warn().Msg("pull request marked for auto merging, but no auto merge entry found in DB")
@@ -117,6 +123,21 @@ func (s *Service) autoMerge(ctx context.Context, pr *types.PullReq) error {
 	}
 
 	return nil
+}
+
+// enrich gives the event handler the context that code owner resolution needs (e.g. user groups),
+// which a request would carry but an event doesn't.
+func (s *Service) enrich(ctx context.Context, pr *types.PullReq) (context.Context, error) {
+	if s.enricher == nil {
+		return ctx, nil
+	}
+
+	repo, err := s.repoFinder.FindByID(ctx, pr.TargetRepoID)
+	if err != nil {
+		return ctx, fmt.Errorf("failed to find target repo: %w", err)
+	}
+
+	return s.enricher.Enrich(ctx, repo)
 }
 
 // Merge merges the provided pull request. It returns success (not error) only if the merging succeeded.

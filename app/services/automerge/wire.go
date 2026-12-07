@@ -23,6 +23,7 @@ import (
 	"github.com/harness/gitness/app/services/merge"
 	"github.com/harness/gitness/app/services/mergequeue"
 	"github.com/harness/gitness/app/services/protection"
+	"github.com/harness/gitness/app/services/pullreq"
 	"github.com/harness/gitness/app/services/refcache"
 	"github.com/harness/gitness/app/sse"
 	"github.com/harness/gitness/app/store"
@@ -56,6 +57,7 @@ func ProvideService(
 	protectionManager *protection.Manager,
 	sseStreamer sse.Streamer,
 	locker *locker.Locker,
+	enricher pullreq.CodeOwnerContextEnricher,
 ) (*Service, error) {
 	return NewService(
 		ctx,
@@ -74,5 +76,6 @@ func ProvideService(
 		protectionManager,
 		sseStreamer,
 		locker,
+		enricher,
 	)
 }

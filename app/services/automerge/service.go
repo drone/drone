@@ -24,6 +24,7 @@ import (
 	"github.com/harness/gitness/app/services/merge"
 	"github.com/harness/gitness/app/services/mergequeue"
 	"github.com/harness/gitness/app/services/protection"
+	"github.com/harness/gitness/app/services/pullreq"
 	"github.com/harness/gitness/app/services/refcache"
 	"github.com/harness/gitness/app/sse"
 	"github.com/harness/gitness/app/store"
@@ -48,6 +49,7 @@ type Service struct {
 	protectionManager *protection.Manager
 	sseStreamer       sse.Streamer
 	locker            *locker.Locker
+	enricher          pullreq.CodeOwnerContextEnricher
 }
 
 func NewService(
@@ -67,6 +69,7 @@ func NewService(
 	protectionManager *protection.Manager,
 	sseStreamer sse.Streamer,
 	locker *locker.Locker,
+	enricher pullreq.CodeOwnerContextEnricher,
 ) (*Service, error) {
 	service := &Service{
 		git:               git,
@@ -81,6 +84,7 @@ func NewService(
 		protectionManager: protectionManager,
 		sseStreamer:       sseStreamer,
 		locker:            locker,
+		enricher:          enricher,
 	}
 
 	var err error

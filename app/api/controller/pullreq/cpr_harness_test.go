@@ -474,7 +474,7 @@ func (e *cprEnv) wireServices(urlProvider url.Provider) {
 	ctrl.autoMergeService, err = automerge.NewService(
 		ctx, cfg, e.git, ctrl.tx, ctrl.mergeService, mqService, readers.check, readers.pullreq,
 		ctrl.repoFinder, ctrl.pullreqStore, ctrl.activityStore, ctrl.principalStore, ctrl.autoMergeStore,
-		ctrl.protectionManager, e.streamer, ctrl.locker)
+		ctrl.protectionManager, e.streamer, ctrl.locker, nil)
 	require.NoError(e.t, err)
 
 	ctrl.pullreqService, err = pullreqsvc.New(
