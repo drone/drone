@@ -130,7 +130,7 @@ func ctlNewEnv(t *testing.T) *ctlEnv {
 	autolinkStore := database.NewAutoLinkStore(b.db)
 	pa := &ctlPublicAccess{public: map[string]bool{}}
 
-	autolinkSvc := autolink.NewService(b.tx, b.spaces, b.repos, autolinkStore)
+	autolinkSvc := autolink.NewService(b.tx, b.spaces, b.repos, autolinkStore, audit.New())
 	spaceSvc := spacesvc.NewService(
 		b.tx, nil, nil, b.repos, b.spaces, b.spacePaths, nil, nil, nil, b.spaceFinder, nil, nil, nil)
 

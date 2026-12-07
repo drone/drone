@@ -127,7 +127,7 @@ func ptr[T any](v T) *T { return &v }
 func newService() (*Service, *fakeAutoLinkStore, *fakeSpaceStore) {
 	links := newFakeAutoLinkStore()
 	spaces := &fakeSpaceStore{ancestors: []int64{1, 2}}
-	return NewService(nil, spaces, nil, links), links, spaces
+	return NewService(nil, spaces, nil, links, nil), links, spaces
 }
 
 func TestAutoLinkInput_Sanitize(t *testing.T) {
@@ -219,7 +219,7 @@ func TestCheckScope(t *testing.T) {
 func TestService_Create(t *testing.T) {
 	svc, links, _ := newService()
 
-	created, err := svc.Create(t.Context(), 42, Scope{RepoID: ptr(int64(5))}, &AutoLinkInput{
+	created, err := svc.Create(t.Context(), types.Principal{ID: 42}, Scope{RepoID: ptr(int64(5))}, &AutoLinkInput{
 		Type: enum.AutoLinkTypePrefixWithNumValue, Pattern: "JIRA-", TargetURL: "https://jira.example.com/JIRA-<num>",
 	})
 	require.NoError(t, err)
@@ -235,7 +235,7 @@ func TestService_Create(t *testing.T) {
 
 	t.Run("invalid input is rejected before storing", func(t *testing.T) {
 		before := len(links.links)
-		_, err := svc.Create(t.Context(), 42, Scope{RepoID: ptr(int64(5))}, &AutoLinkInput{})
+		_, err := svc.Create(t.Context(), types.Principal{ID: 42}, Scope{RepoID: ptr(int64(5))}, &AutoLinkInput{})
 		require.Error(t, err)
 		require.Len(t, links.links, before)
 	})
@@ -243,7 +243,7 @@ func TestService_Create(t *testing.T) {
 	t.Run("store error", func(t *testing.T) {
 		links.err = errors.New("db down")
 		defer func() { links.err = nil }()
-		_, err := svc.Create(t.Context(), 42, Scope{SpaceID: ptr(int64(1))}, &AutoLinkInput{
+		_, err := svc.Create(t.Context(), types.Principal{ID: 42}, Scope{SpaceID: ptr(int64(1))}, &AutoLinkInput{
 			Type: enum.AutoLinkTypeRegex, Pattern: `x+`, TargetURL: "https://example.com",
 		})
 		require.ErrorIs(t, err, links.err)
@@ -265,18 +265,18 @@ func TestService_FindAndDelete(t *testing.T) {
 	_, err = svc.Find(t.Context(), repoScope, 99)
 	require.Error(t, err)
 
-	require.ErrorIs(t, svc.Delete(t.Context(), Scope{RepoID: ptr(int64(6))}, 1), usererror.ErrNotFound)
+	require.ErrorIs(t, svc.Delete(t.Context(), types.Principal{}, Scope{RepoID: ptr(int64(6))}, 1), usererror.ErrNotFound)
 	require.Contains(t, links.links, int64(1))
 
-	require.Error(t, svc.Delete(t.Context(), repoScope, 99))
+	require.Error(t, svc.Delete(t.Context(), types.Principal{}, repoScope, 99))
 
-	require.NoError(t, svc.Delete(t.Context(), repoScope, 1))
+	require.NoError(t, svc.Delete(t.Context(), types.Principal{}, repoScope, 1))
 	require.NotContains(t, links.links, int64(1))
 
 	links.links[2] = &types.AutoLink{ID: 2, RepoID: ptr(int64(5))}
 	links.err = errors.New("db down")
 	// the lookup fails first
-	require.Error(t, svc.Delete(t.Context(), repoScope, 2))
+	require.Error(t, svc.Delete(t.Context(), types.Principal{}, repoScope, 2))
 }
 
 func TestService_Update(t *testing.T) {
@@ -292,7 +292,7 @@ func TestService_Update(t *testing.T) {
 
 	t.Run("only the target url", func(t *testing.T) {
 		svc, _, _ := newLink(enum.AutoLinkTypeRegex, `x+`, "https://old.example.com")
-		got, err := svc.Update(t.Context(), scope, 1, 7, &AutoLinkUpdateInput{TargetURL: ptr("https://new.example.com")})
+		got, err := svc.Update(t.Context(), scope, 1, types.Principal{ID: 7}, &AutoLinkUpdateInput{TargetURL: ptr("https://new.example.com")})
 		require.NoError(t, err)
 		require.Equal(t, "https://new.example.com", got.TargetURL)
 		require.Equal(t, `x+`, got.Pattern)
@@ -301,7 +301,7 @@ func TestService_Update(t *testing.T) {
 
 	t.Run("new prefix pattern is converted", func(t *testing.T) {
 		svc, _, _ := newLink(enum.AutoLinkTypePrefixWithNumValue, `JIRA-([0-9]+)`, "https://x.example.com/JIRA-<num>")
-		got, err := svc.Update(t.Context(), scope, 1, 7, &AutoLinkUpdateInput{
+		got, err := svc.Update(t.Context(), scope, 1, types.Principal{ID: 7}, &AutoLinkUpdateInput{
 			Pattern: ptr("BUG-"), TargetURL: ptr("https://x.example.com/BUG-<num>"),
 		})
 		require.NoError(t, err)
@@ -310,7 +310,7 @@ func TestService_Update(t *testing.T) {
 
 	t.Run("changing a prefix type requires a pattern", func(t *testing.T) {
 		svc, _, _ := newLink(enum.AutoLinkTypePrefixWithNumValue, `JIRA-([0-9]+)`, "https://x.example.com/JIRA-<num>")
-		_, err := svc.Update(t.Context(), scope, 1, 7, &AutoLinkUpdateInput{
+		_, err := svc.Update(t.Context(), scope, 1, types.Principal{ID: 7}, &AutoLinkUpdateInput{
 			Type: ptr(enum.AutoLinkTypePrefixWithAlphanumericValue),
 		})
 		require.Error(t, err)
@@ -319,7 +319,7 @@ func TestService_Update(t *testing.T) {
 
 	t.Run("prefix url must keep the placeholder", func(t *testing.T) {
 		svc, _, _ := newLink(enum.AutoLinkTypePrefixWithNumValue, `JIRA-([0-9]+)`, "https://x.example.com/JIRA-<num>")
-		_, err := svc.Update(t.Context(), scope, 1, 7, &AutoLinkUpdateInput{
+		_, err := svc.Update(t.Context(), scope, 1, types.Principal{ID: 7}, &AutoLinkUpdateInput{
 			Pattern: ptr("JIRA-"), TargetURL: ptr("https://x.example.com/no-placeholder"),
 		})
 		require.Error(t, err)
@@ -327,13 +327,13 @@ func TestService_Update(t *testing.T) {
 
 	t.Run("invalid url", func(t *testing.T) {
 		svc, _, _ := newLink(enum.AutoLinkTypeRegex, `x+`, "https://old.example.com")
-		_, err := svc.Update(t.Context(), scope, 1, 7, &AutoLinkUpdateInput{TargetURL: ptr("ftp://nope.example.com")})
+		_, err := svc.Update(t.Context(), scope, 1, types.Principal{ID: 7}, &AutoLinkUpdateInput{TargetURL: ptr("ftp://nope.example.com")})
 		require.Error(t, err)
 	})
 
 	t.Run("empty values are ignored", func(t *testing.T) {
 		svc, _, link := newLink(enum.AutoLinkTypeRegex, `x+`, "https://old.example.com")
-		got, err := svc.Update(t.Context(), scope, 1, 7, &AutoLinkUpdateInput{Pattern: ptr(""), TargetURL: ptr("")})
+		got, err := svc.Update(t.Context(), scope, 1, types.Principal{ID: 7}, &AutoLinkUpdateInput{Pattern: ptr(""), TargetURL: ptr("")})
 		require.NoError(t, err)
 		require.Equal(t, link.TargetURL, got.TargetURL)
 		require.Equal(t, `x+`, got.Pattern)
@@ -341,27 +341,27 @@ func TestService_Update(t *testing.T) {
 
 	t.Run("type only for regex links", func(t *testing.T) {
 		svc, _, _ := newLink(enum.AutoLinkTypePrefixWithNumValue, `JIRA-([0-9]+)`, "https://x.example.com/JIRA-<num>")
-		got, err := svc.Update(t.Context(), scope, 1, 7, &AutoLinkUpdateInput{Type: ptr(enum.AutoLinkTypePrefixWithNumValue)})
+		got, err := svc.Update(t.Context(), scope, 1, types.Principal{ID: 7}, &AutoLinkUpdateInput{Type: ptr(enum.AutoLinkTypePrefixWithNumValue)})
 		require.NoError(t, err)
 		require.Equal(t, enum.AutoLinkTypePrefixWithNumValue, got.Type)
 	})
 
 	t.Run("wrong scope", func(t *testing.T) {
 		svc, _, _ := newLink(enum.AutoLinkTypeRegex, `x+`, "https://old.example.com")
-		_, err := svc.Update(t.Context(), Scope{RepoID: ptr(int64(6))}, 1, 7, &AutoLinkUpdateInput{})
+		_, err := svc.Update(t.Context(), Scope{RepoID: ptr(int64(6))}, 1, types.Principal{ID: 7}, &AutoLinkUpdateInput{})
 		require.ErrorIs(t, err, usererror.ErrNotFound)
 	})
 
 	t.Run("unknown link and store errors", func(t *testing.T) {
 		svc, links, _ := newLink(enum.AutoLinkTypeRegex, `x+`, "https://old.example.com")
-		_, err := svc.Update(t.Context(), scope, 99, 7, &AutoLinkUpdateInput{})
+		_, err := svc.Update(t.Context(), scope, 99, types.Principal{ID: 7}, &AutoLinkUpdateInput{})
 		require.Error(t, err)
 
 		boom := errors.New("write failed")
 		links.err = nil
 		failing := &failOnUpdate{fakeAutoLinkStore: links, err: boom}
 		svc.autoLinkStore = failing
-		_, err = svc.Update(t.Context(), scope, 1, 7, &AutoLinkUpdateInput{TargetURL: ptr("https://new.example.com")})
+		_, err = svc.Update(t.Context(), scope, 1, types.Principal{ID: 7}, &AutoLinkUpdateInput{TargetURL: ptr("https://new.example.com")})
 		require.ErrorIs(t, err, boom)
 	})
 }

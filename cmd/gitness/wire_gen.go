@@ -388,7 +388,7 @@ func initSystem(ctx context.Context, config *types.Config) (*server.System, erro
 	keyfetcherService := keyfetcher.ProvideService(publicKeyStore)
 	signatureVerifyService := publickey.ProvideSignatureVerifyService(principalStore, keyfetcherService, gitSignatureResultStore)
 	autoLinkStore := database.ProvideAutolinkStore(db)
-	autolinkService := autolink.ProvideAutoLink(transactor, spaceStore, repoStore, autoLinkStore)
+	autolinkService := autolink.ProvideAutoLink(transactor, spaceStore, repoStore, autoLinkStore, auditService)
 	dotrangeService := dotrange.ProvideService(gitInterface, repoFinder, provider, authorizer)
 	webhookService := importer.ProvideWebhookService()
 	repoLangStore := database.ProvideRepoLangStore(db)

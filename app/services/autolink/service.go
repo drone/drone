@@ -16,6 +16,7 @@ package autolink
 
 import (
 	"github.com/harness/gitness/app/store"
+	"github.com/harness/gitness/audit"
 	"github.com/harness/gitness/store/database/dbtx"
 )
 
@@ -24,6 +25,7 @@ type Service struct {
 	spaceStore    store.SpaceStore
 	repoStore     store.RepoStore
 	autoLinkStore store.AutoLinkStore
+	auditService  audit.Service
 }
 
 func NewService(
@@ -31,11 +33,13 @@ func NewService(
 	spaceStore store.SpaceStore,
 	repoStore store.RepoStore,
 	autoLinkStore store.AutoLinkStore,
+	auditService audit.Service,
 ) *Service {
 	return &Service{
 		tx:            tx,
 		spaceStore:    spaceStore,
 		repoStore:     repoStore,
 		autoLinkStore: autoLinkStore,
+		auditService:  auditService,
 	}
 }

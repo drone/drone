@@ -18,6 +18,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/harness/gitness/audit"
 	"github.com/harness/gitness/types"
 	"github.com/harness/gitness/types/enum"
 )
@@ -32,7 +33,7 @@ func (s *Service) Update(
 	ctx context.Context,
 	scope Scope,
 	autolinkID int64,
-	principalID int64,
+	principal types.Principal,
 	in *AutoLinkUpdateInput,
 ) (*types.AutoLink, error) {
 	autolink, err := s.autoLinkStore.Find(ctx, autolinkID)
@@ -43,6 +44,8 @@ func (s *Service) Update(
 	if err := checkScope(autolink, scope); err != nil {
 		return nil, err
 	}
+
+	old := *autolink
 
 	// Determine the effective values after update.
 	effectiveType := autolink.Type
@@ -94,11 +97,15 @@ func (s *Service) Update(
 		autolink.TargetURL = *in.TargetURL
 	}
 
-	autolink.UpdatedBy = principalID
+	autolink.UpdatedBy = principal.ID
 
 	err = s.autoLinkStore.Update(ctx, autolink)
 	if err != nil {
 		return nil, fmt.Errorf("failed to update autolink: %w", err)
+	}
+
+	if old.Type != autolink.Type || old.Pattern != autolink.Pattern || old.TargetURL != autolink.TargetURL {
+		s.logAudit(ctx, principal, scope, audit.ActionUpdated, &old, autolink)
 	}
 
 	return autolink, nil

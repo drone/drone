@@ -17,20 +17,27 @@ package autolink
 import (
 	"context"
 	"fmt"
+
+	"github.com/harness/gitness/audit"
+	"github.com/harness/gitness/types"
 )
 
 func (s *Service) Delete(
 	ctx context.Context,
+	principal types.Principal,
 	scope Scope,
 	autolinkID int64,
 ) error {
-	if _, err := s.findAndCheck(ctx, scope, autolinkID); err != nil {
+	old, err := s.findAndCheck(ctx, scope, autolinkID)
+	if err != nil {
 		return err
 	}
 
-	if err := s.autoLinkStore.Delete(ctx, autolinkID); err != nil {
+	if err = s.autoLinkStore.Delete(ctx, autolinkID); err != nil {
 		return fmt.Errorf("failed to delete autolink: %w", err)
 	}
+
+	s.logAudit(ctx, principal, scope, audit.ActionDeleted, old, nil)
 
 	return nil
 }

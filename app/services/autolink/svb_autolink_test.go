@@ -204,7 +204,7 @@ func TestSvbAutoLinkCreate(t *testing.T) {
 	als := &svbAutoLinkStore{}
 	svc := svbNewService(als, nil)
 
-	got, err := svc.Create(ctx, 7, Scope{RepoID: svbI64(5)}, &AutoLinkInput{
+	got, err := svc.Create(ctx, types.Principal{ID: 7}, Scope{RepoID: svbI64(5)}, &AutoLinkInput{
 		Type: enum.AutoLinkTypePrefixWithNumValue, Pattern: "JIRA-", TargetURL: "https://e.com/JIRA-<num>",
 	})
 	require.NoError(t, err)
@@ -216,11 +216,11 @@ func TestSvbAutoLinkCreate(t *testing.T) {
 	require.Nil(t, got.SpaceID)
 	require.NotZero(t, got.Created)
 
-	_, err = svc.Create(ctx, 1, Scope{}, &AutoLinkInput{})
+	_, err = svc.Create(ctx, types.Principal{ID: 1}, Scope{}, &AutoLinkInput{})
 	require.Error(t, err)
 
 	als.err = errors.New("boom")
-	_, err = svc.Create(ctx, 1, Scope{SpaceID: svbI64(1)}, &AutoLinkInput{
+	_, err = svc.Create(ctx, types.Principal{ID: 1}, Scope{SpaceID: svbI64(1)}, &AutoLinkInput{
 		Type: enum.AutoLinkTypeRegex, Pattern: "a", TargetURL: "https://e.com",
 	})
 	require.ErrorContains(t, err, "failed to create autolink")
@@ -241,13 +241,13 @@ func TestSvbAutoLinkFindDelete(t *testing.T) {
 	_, err = svc.Find(ctx, Scope{SpaceID: svbI64(10)}, 2)
 	require.ErrorContains(t, err, "failed to get autolink")
 
-	require.ErrorIs(t, svc.Delete(ctx, Scope{SpaceID: svbI64(11)}, 1), usererror.ErrNotFound)
-	require.NoError(t, svc.Delete(ctx, Scope{SpaceID: svbI64(10)}, 1))
+	require.ErrorIs(t, svc.Delete(ctx, types.Principal{}, Scope{SpaceID: svbI64(11)}, 1), usererror.ErrNotFound)
+	require.NoError(t, svc.Delete(ctx, types.Principal{}, Scope{SpaceID: svbI64(10)}, 1))
 	require.Equal(t, int64(1), als.deletedID)
 
 	// A store failure on delete (after a successful find) is wrapped.
 	failing := &svbDeleteFailStore{svbAutoLinkStore: *als}
-	require.ErrorContains(t, svbNewServiceWith(failing).Delete(ctx, Scope{SpaceID: svbI64(10)}, 1),
+	require.ErrorContains(t, svbNewServiceWith(failing).Delete(ctx, types.Principal{}, Scope{SpaceID: svbI64(10)}, 1),
 		"failed to delete autolink")
 }
 
@@ -341,18 +341,18 @@ func TestSvbAutoLinkUpdate(t *testing.T) {
 	scope := Scope{SpaceID: svbI64(10)}
 
 	t.Run("not found", func(t *testing.T) {
-		_, err := svbNewService(base(), nil).Update(ctx, scope, 99, 1, &AutoLinkUpdateInput{})
+		_, err := svbNewService(base(), nil).Update(ctx, scope, 99, types.Principal{ID: 1}, &AutoLinkUpdateInput{})
 		require.ErrorContains(t, err, "failed to get autolink")
 	})
 
 	t.Run("wrong scope", func(t *testing.T) {
-		_, err := svbNewService(base(), nil).Update(ctx, Scope{SpaceID: svbI64(1)}, 1, 1, &AutoLinkUpdateInput{})
+		_, err := svbNewService(base(), nil).Update(ctx, Scope{SpaceID: svbI64(1)}, 1, types.Principal{ID: 1}, &AutoLinkUpdateInput{})
 		require.ErrorIs(t, err, usererror.ErrNotFound)
 	})
 
 	t.Run("update url and pattern", func(t *testing.T) {
 		als := base()
-		got, err := svbNewService(als, nil).Update(ctx, scope, 1, 5, &AutoLinkUpdateInput{
+		got, err := svbNewService(als, nil).Update(ctx, scope, 1, types.Principal{ID: 5}, &AutoLinkUpdateInput{
 			Pattern: svbStr("new"), TargetURL: svbStr("https://e.com/new"),
 		})
 		require.NoError(t, err)
@@ -363,7 +363,7 @@ func TestSvbAutoLinkUpdate(t *testing.T) {
 	})
 
 	t.Run("invalid url", func(t *testing.T) {
-		_, err := svbNewService(base(), nil).Update(ctx, scope, 1, 5, &AutoLinkUpdateInput{
+		_, err := svbNewService(base(), nil).Update(ctx, scope, 1, types.Principal{ID: 5}, &AutoLinkUpdateInput{
 			TargetURL: svbStr("ftp://e.com"),
 		})
 		require.Error(t, err)
@@ -371,19 +371,19 @@ func TestSvbAutoLinkUpdate(t *testing.T) {
 
 	t.Run("change type without pattern", func(t *testing.T) {
 		tp := enum.AutoLinkTypePrefixWithNumValue
-		_, err := svbNewService(base(), nil).Update(ctx, scope, 1, 5, &AutoLinkUpdateInput{Type: &tp})
+		_, err := svbNewService(base(), nil).Update(ctx, scope, 1, types.Principal{ID: 5}, &AutoLinkUpdateInput{Type: &tp})
 		require.ErrorContains(t, err, "pattern must be provided")
 	})
 
 	t.Run("change type with pattern validates prefix url", func(t *testing.T) {
 		tp := enum.AutoLinkTypePrefixWithNumValue
-		_, err := svbNewService(base(), nil).Update(ctx, scope, 1, 5, &AutoLinkUpdateInput{
+		_, err := svbNewService(base(), nil).Update(ctx, scope, 1, types.Principal{ID: 5}, &AutoLinkUpdateInput{
 			Type: &tp, Pattern: svbStr("BUG-"),
 		})
 		require.ErrorContains(t, err, "prefix_num")
 
 		als := base()
-		got, err := svbNewService(als, nil).Update(ctx, scope, 1, 5, &AutoLinkUpdateInput{
+		got, err := svbNewService(als, nil).Update(ctx, scope, 1, types.Principal{ID: 5}, &AutoLinkUpdateInput{
 			Type: &tp, Pattern: svbStr("BUG-"), TargetURL: svbStr("https://e.com/BUG-<num>"),
 		})
 		require.NoError(t, err)
@@ -393,7 +393,7 @@ func TestSvbAutoLinkUpdate(t *testing.T) {
 
 	t.Run("prefix type keeps pattern when only url changes", func(t *testing.T) {
 		als := base()
-		got, err := svbNewService(als, nil).Update(ctx, scope, 2, 5, &AutoLinkUpdateInput{
+		got, err := svbNewService(als, nil).Update(ctx, scope, 2, types.Principal{ID: 5}, &AutoLinkUpdateInput{
 			TargetURL: svbStr("https://other.com/x"),
 		})
 		require.NoError(t, err)
@@ -404,7 +404,7 @@ func TestSvbAutoLinkUpdate(t *testing.T) {
 	t.Run("store error", func(t *testing.T) {
 		als := base()
 		failing := &svbUpdateFailStore{svbAutoLinkStore: *als}
-		_, err := svbNewServiceWith(failing).Update(ctx, scope, 1, 5, &AutoLinkUpdateInput{})
+		_, err := svbNewServiceWith(failing).Update(ctx, scope, 1, types.Principal{ID: 5}, &AutoLinkUpdateInput{})
 		require.ErrorContains(t, err, "failed to update autolink")
 	})
 }
@@ -424,6 +424,6 @@ func TestSvbIsPrefixType(t *testing.T) {
 }
 
 func TestSvbNewService(t *testing.T) {
-	svc := NewService(nil, nil, nil, nil)
+	svc := NewService(nil, nil, nil, nil, nil)
 	require.NotNil(t, svc)
 }

@@ -34,7 +34,7 @@ func (c *Controller) AutolinkDelete(
 		return err
 	}
 
-	err = c.autolinkSvc.Delete(ctx, autolink.Scope{SpaceID: &space.ID}, autolinkIdentifier)
+	err = c.autolinkSvc.Delete(ctx, session.Principal, autolink.Scope{SpaceID: &space.ID}, autolinkIdentifier)
 	if err != nil {
 		return fmt.Errorf("failed to delete autolink: %w", err)
 	}

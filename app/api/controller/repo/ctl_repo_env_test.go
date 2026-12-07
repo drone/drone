@@ -158,7 +158,7 @@ func ctlNewEnv(t *testing.T) *ctlEnv {
 		database.NewPullReqLabelStore(b.db), database.NewPullReqLabelSuggestionStore(b.db), pCache, b.spaceFinder,
 		nil,
 	)
-	autolinkSvc := autolink.NewService(b.tx, b.spaces, b.repos, database.NewAutoLinkStore(b.db))
+	autolinkSvc := autolink.NewService(b.tx, b.spaces, b.repos, database.NewAutoLinkStore(b.db), audit.New())
 	settingsSvc := settings.NewService(database.NewSettingsStore(b.db), b.spaceFinder)
 	pa := &ctlPublicAccess{public: map[string]bool{}}
 	gitMock := &gitmock.Interface{}

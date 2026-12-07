@@ -399,7 +399,7 @@ func TestCrpAutolinks(t *testing.T) {
 			1: {ID: 1, RepoID: &repoID, Type: enum.AutoLinkTypeRegex, Pattern: "JIRA-\\d+", TargetURL: "https://example.com/x"},
 			2: {ID: 2, RepoID: ptrTo(int64(999)), Type: enum.AutoLinkTypeRegex, Pattern: "x", TargetURL: "https://example.com"},
 		}}
-		e.c.autolinkSvc = autolink.NewService(crpTx{}, e.c.spaceStore, e.c.repoStore, links)
+		e.c.autolinkSvc = autolink.NewService(crpTx{}, e.c.spaceStore, e.c.repoStore, links, audit.New())
 
 		return e, links
 	}

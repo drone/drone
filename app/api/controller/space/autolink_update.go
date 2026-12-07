@@ -37,7 +37,7 @@ func (c *Controller) AutolinkUpdate(
 	}
 
 	autolink, err := c.autolinkSvc.Update(
-		ctx, autolink.Scope{SpaceID: &space.ID}, autolinkIdentifier, session.Principal.ID, in)
+		ctx, autolink.Scope{SpaceID: &space.ID}, autolinkIdentifier, session.Principal, in)
 	if err != nil {
 		return nil, fmt.Errorf("failed to update autolink: %w", err)
 	}

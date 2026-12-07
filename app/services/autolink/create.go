@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/harness/gitness/app/api/usererror"
+	"github.com/harness/gitness/audit"
 	"github.com/harness/gitness/types"
 	"github.com/harness/gitness/types/enum"
 )
@@ -153,7 +154,7 @@ func ConvertPatternToRegex(linkType enum.AutoLinkType, pattern string) string {
 
 func (s *Service) Create(
 	ctx context.Context,
-	principalID int64,
+	principal types.Principal,
 	scope Scope,
 	in *AutoLinkInput,
 ) (*types.AutoLink, error) {
@@ -170,8 +171,8 @@ func (s *Service) Create(
 		Type:      in.Type,
 		Pattern:   regexPattern,
 		TargetURL: in.TargetURL,
-		CreatedBy: principalID,
-		UpdatedBy: principalID,
+		CreatedBy: principal.ID,
+		UpdatedBy: principal.ID,
 		Created:   now,
 		Updated:   now,
 	}
@@ -180,6 +181,8 @@ func (s *Service) Create(
 	if err != nil {
 		return nil, fmt.Errorf("failed to create autolink: %w", err)
 	}
+
+	s.logAudit(ctx, principal, scope, audit.ActionCreated, nil, autolink)
 
 	return autolink, nil
 }
