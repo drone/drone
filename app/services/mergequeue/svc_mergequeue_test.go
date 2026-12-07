@@ -759,7 +759,7 @@ func TestSvcRemove(t *testing.T) {
 
 	t.Run("removes the entry and resets the following ones", func(t *testing.T) {
 		env, _ := setup(t)
-		require.NoError(t, env.svc.Remove(ctx, 11, payload))
+		require.NoError(t, env.svc.Remove(ctx, 11, payload, nil))
 
 		assert.Equal(t, []int64{11}, env.entries.deleted)
 		assert.ElementsMatch(t, []int64{12, 13}, env.entries.updated)
@@ -769,32 +769,32 @@ func TestSvcRemove(t *testing.T) {
 	})
 	t.Run("removing the last entry resets nothing", func(t *testing.T) {
 		env, _ := setup(t)
-		require.NoError(t, env.svc.Remove(ctx, 13, payload))
+		require.NoError(t, env.svc.Remove(ctx, 13, payload, nil))
 		assert.Empty(t, env.entries.updated)
 	})
 	t.Run("entry that is not queued", func(t *testing.T) {
 		env, _ := setup(t)
-		require.ErrorIs(t, env.svc.Remove(ctx, 999, payload), ErrNotInQueue)
+		require.ErrorIs(t, env.svc.Remove(ctx, 999, payload, nil), ErrNotInQueue)
 	})
 	t.Run("pull request is missing", func(t *testing.T) {
 		env, _ := setup(t)
 		delete(env.prs.prs, 11)
-		require.Error(t, env.svc.Remove(ctx, 11, payload))
+		require.Error(t, env.svc.Remove(ctx, 11, payload, nil))
 	})
 	t.Run("queue vanished", func(t *testing.T) {
 		env, q := setup(t)
 		delete(env.queues.queues, q.ID)
-		require.Error(t, env.svc.Remove(ctx, 11, payload))
+		require.Error(t, env.svc.Remove(ctx, 11, payload, nil))
 	})
 	t.Run("entry listing failure", func(t *testing.T) {
 		env, _ := setup(t)
 		env.entries.listErr = errors.New("db down")
-		require.Error(t, env.svc.Remove(ctx, 11, payload))
+		require.Error(t, env.svc.Remove(ctx, 11, payload, nil))
 	})
 	t.Run("pull request was not found in the queue's entry list", func(t *testing.T) {
 		env, q := setup(t)
 		env.entries.entries[11].MergeQueueID = q.ID + 100
-		err := env.svc.remove(ctx, 11, payload)
+		err := env.svc.remove(ctx, 11, payload, nil)
 		require.ErrorIs(t, err, ErrNotInQueue)
 	})
 }
@@ -802,11 +802,11 @@ func TestSvcRemove(t *testing.T) {
 func TestSvcRemoveAll_NoQueue(t *testing.T) {
 	env := svcNewEnv(t)
 	require.NoError(t, env.svc.RemoveAll(context.Background(), env.repo, "main",
-		types.PullRequestActivityPayloadMergeQueueRemove{Reason: enum.MergeQueueRemovalReasonNoQueue}))
+		types.PullRequestActivityPayloadMergeQueueRemove{Reason: enum.MergeQueueRemovalReasonNoQueue}, nil))
 
 	env.queues.findErr = errors.New("db down")
 	require.Error(t, env.svc.RemoveAll(context.Background(), env.repo, "main",
-		types.PullRequestActivityPayloadMergeQueueRemove{}))
+		types.PullRequestActivityPayloadMergeQueueRemove{}, nil))
 }
 
 func TestSvcTriggerEvents(t *testing.T) {

@@ -19,6 +19,7 @@ import (
 	"fmt"
 
 	"github.com/harness/gitness/app/api/controller"
+	"github.com/harness/gitness/app/auth"
 	"github.com/harness/gitness/app/bootstrap"
 	mergequeueevents "github.com/harness/gitness/app/events/mergequeue"
 	"github.com/harness/gitness/errors"
@@ -34,10 +35,12 @@ import (
 // Remove removes a pull request from a merge queue.
 // Intended to be called from external packages, such as a pull request controller.
 // Triggers merge queue Updated event. Must not be called inside a transaction.
+// If session is nil, the system user session is used.
 func (s *Service) Remove(
 	ctx context.Context,
 	pullReqID int64,
 	payload types.PullRequestActivityPayloadMergeQueueRemove,
+	session *auth.Session,
 ) error {
 	entry, err := s.mergeQueueEntryStore.Find(ctx, pullReqID)
 	if errors.Is(err, store.ErrResourceNotFound) {
@@ -52,7 +55,7 @@ func (s *Service) Remove(
 		return fmt.Errorf("failed to find merge queue: %w", err)
 	}
 
-	err = s.remove(ctx, pullReqID, payload)
+	err = s.remove(ctx, pullReqID, payload, session)
 	if err != nil {
 		return fmt.Errorf("failed to remove merge queue entry: %w", err)
 	}
@@ -69,11 +72,13 @@ func (s *Service) Remove(
 
 // RemoveAll removes all entries from a merge queue, deletes the merge queue row,
 // and removes the merge queue git reference. Must not be called inside a transaction.
+// If session is nil, the system user session is used.
 func (s *Service) RemoveAll(
 	ctx context.Context,
 	repo *types.RepositoryCore,
 	branch string,
 	payload types.PullRequestActivityPayloadMergeQueueRemove,
+	session *auth.Session,
 ) error {
 	var (
 		pullReqs      []*types.PullReq
@@ -148,7 +153,9 @@ func (s *Service) RemoveAll(
 
 	s.deleteReference(ctx, repo, q.Branch)
 
-	session := bootstrap.NewSystemServiceSession()
+	if session == nil {
+		session = bootstrap.NewSystemServiceSession()
+	}
 
 	for _, pr := range pullReqs {
 		_, prErr := s.activityStore.CreateWithPayload(ctx, pr, session.Principal.ID, &payload, nil)
@@ -167,10 +174,12 @@ func (s *Service) RemoveAll(
 
 // remove removes a pull request from a merge queue.
 // Does not trigger events. Must not be called inside a transaction.
+// If session is nil, the system user session is used.
 func (s *Service) remove(
 	ctx context.Context,
 	pullReqID int64,
 	payload types.PullRequestActivityPayloadMergeQueueRemove,
+	session *auth.Session,
 ) error {
 	var (
 		err         error
@@ -298,7 +307,9 @@ func (s *Service) remove(
 		return nil
 	}
 
-	session := bootstrap.NewSystemServiceSession()
+	if session == nil {
+		session = bootstrap.NewSystemServiceSession()
+	}
 
 	_, err = s.activityStore.CreateWithPayload(ctx, pr, session.Principal.ID, &payload, nil)
 	if err != nil {

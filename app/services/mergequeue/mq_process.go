@@ -46,7 +46,7 @@ func (s *Service) reprocess(
 		// There's nothing to merge onto, so clear the queue and release the queued pull requests.
 		if err := s.RemoveAll(ctx, repo, q.Branch, types.PullRequestActivityPayloadMergeQueueRemove{
 			Reason: enum.MergeQueueRemovalReasonTargetDeleted,
-		}); err != nil {
+		}, nil); err != nil {
 			return fmt.Errorf("failed to clear merge queue after target branch %q was deleted: %w", q.Branch, err)
 		}
 
@@ -145,7 +145,7 @@ func (s *Service) process(
 
 			err = s.remove(ctx, pr.ID, types.PullRequestActivityPayloadMergeQueueRemove{
 				Reason: enum.MergeQueueRemovalReasonError,
-			})
+			}, nil)
 			if err != nil {
 				log.Ctx(ctx).Warn().Err(err).
 					Msg("failed to remove from merge queue because PR is not queueable")
@@ -173,7 +173,7 @@ func (s *Service) process(
 
 			err = s.remove(ctx, pr.ID, types.PullRequestActivityPayloadMergeQueueRemove{
 				Reason: enum.MergeQueueRemovalReasonError,
-			})
+			}, nil)
 			if err != nil {
 				log.Ctx(ctx).Warn().Err(err).
 					Msg("failed to remove from merge queue because invalid source SHA")
@@ -225,7 +225,7 @@ func (s *Service) process(
 
 				err = s.remove(ctx, pr.ID, types.PullRequestActivityPayloadMergeQueueRemove{
 					Reason: reason,
-				})
+				}, nil)
 				if err != nil {
 					log.Ctx(ctx).Warn().Err(err).
 						Msg("failed to remove from merge queue because merge commit create failed")
@@ -258,7 +258,7 @@ func (s *Service) process(
 
 				err = s.remove(ctx, pr.ID, types.PullRequestActivityPayloadMergeQueueRemove{
 					Reason: enum.MergeQueueRemovalReasonError,
-				})
+				}, nil)
 				if err != nil {
 					log.Ctx(ctx).Warn().Err(err).
 						Msg("failed to remove from merge queue because merge queue entry update failed")

@@ -79,7 +79,7 @@ func (j *jobOverdueChecks) Handle(ctx context.Context, _ string, _ job.ProgressR
 			CheckLink:       incompleteCheckLink,
 			MergeCommitSHA:  entry.MergeCommitSHA.String(),
 			MergeQueueCheck: incompleteCheckIdent,
-		})
+		}, nil)
 		if err != nil {
 			logEntry.Warn().Err(err).Msg("failed to remove overdue merge queue entry")
 			continue

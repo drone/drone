@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/harness/gitness/app/api/controller/service"
+	"github.com/harness/gitness/app/auth"
 	"github.com/harness/gitness/app/bootstrap"
 	checkevents "github.com/harness/gitness/app/events/check"
 	gitevents "github.com/harness/gitness/app/events/git"
@@ -56,7 +57,18 @@ import (
 
 var errSv5Boom = errors.New("boom")
 
-const sv5SystemPrincipalID = 77
+const (
+	sv5SystemPrincipalID = 77
+	sv5UserPrincipalID   = 1234
+)
+
+// sv5UserSession returns a session of a regular user, which differs from the system service session.
+func sv5UserSession() *auth.Session {
+	return &auth.Session{
+		Principal: types.Principal{ID: sv5UserPrincipalID, Type: enum.PrincipalTypeUser},
+		Metadata:  &auth.EmptyMetadata{},
+	}
+}
 
 func sv5SHA(n int) sha.SHA { return sha.Must(fmt.Sprintf("%040x", n)) }
 
@@ -218,14 +230,17 @@ func (f *sv5PullReqStore) Update(_ context.Context, pr *types.PullReq) error {
 type sv5ActivityStore struct {
 	store.PullReqActivityStore
 
-	err      error
-	payloads []types.PullReqActivityPayload
+	err          error
+	payloads     []types.PullReqActivityPayload
+	principalIDs []int64
 }
 
 func (f *sv5ActivityStore) CreateWithPayload(
-	_ context.Context, _ *types.PullReq, _ int64, p types.PullReqActivityPayload, _ *types.PullReqActivityMetadata,
+	_ context.Context, _ *types.PullReq, principalID int64, p types.PullReqActivityPayload,
+	_ *types.PullReqActivityMetadata,
 ) (*types.PullReqActivity, error) {
 	f.payloads = append(f.payloads, p)
+	f.principalIDs = append(f.principalIDs, principalID)
 	return &types.PullReqActivity{}, f.err
 }
 
@@ -719,7 +734,7 @@ func TestSv5RemoveAll(t *testing.T) {
 
 	t.Run("no queue", func(t *testing.T) {
 		env := sv5NewEnv(t)
-		require.NoError(t, env.svc.RemoveAll(ctx, env.repo, "other", payload))
+		require.NoError(t, env.svc.RemoveAll(ctx, env.repo, "other", payload, nil))
 		require.Empty(t, env.mqs.deleted)
 	})
 
@@ -732,12 +747,30 @@ func TestSv5RemoveAll(t *testing.T) {
 		env.prs.prs[3].SubState = enum.PullReqSubStateNone // already released, is skipped
 		env.activity.err = errSv5Boom
 
-		require.NoError(t, env.svc.RemoveAll(ctx, env.repo, "main", payload))
+		require.NoError(t, env.svc.RemoveAll(ctx, env.repo, "main", payload, nil))
 		require.Equal(t, []int64{1}, env.mqs.deleted)
 		require.Equal(t, []int64{1, 2}, env.prs.updated)
 		require.Len(t, env.activity.payloads, 2)
 		require.Equal(t, 1, env.producer.count(), "one checks-canceled event")
 		require.Len(t, env.git.updateRefs, 1)
+	})
+
+	t.Run("activities are attributed to the system user without a session", func(t *testing.T) {
+		env := sv5NewEnv(t)
+		env.addEntry(1, enum.MergeQueueEntryStateMergePending)
+		env.addEntry(2, enum.MergeQueueEntryStateMergePending)
+
+		require.NoError(t, env.svc.RemoveAll(ctx, env.repo, "main", payload, nil))
+		require.Equal(t, []int64{sv5SystemPrincipalID, sv5SystemPrincipalID}, env.activity.principalIDs)
+	})
+
+	t.Run("activities are attributed to the user of the provided session", func(t *testing.T) {
+		env := sv5NewEnv(t)
+		env.addEntry(1, enum.MergeQueueEntryStateMergePending)
+		env.addEntry(2, enum.MergeQueueEntryStateMergePending)
+
+		require.NoError(t, env.svc.RemoveAll(ctx, env.repo, "main", payload, sv5UserSession()))
+		require.Equal(t, []int64{sv5UserPrincipalID, sv5UserPrincipalID}, env.activity.principalIDs)
 	})
 
 	failing := map[string]struct {
@@ -763,7 +796,7 @@ func TestSv5RemoveAll(t *testing.T) {
 			default:
 				env.entries.errs[tc.errKey] = errSv5Boom
 			}
-			require.ErrorContains(t, env.svc.RemoveAll(ctx, env.repo, "main", payload), tc.msg)
+			require.ErrorContains(t, env.svc.RemoveAll(ctx, env.repo, "main", payload, nil), tc.msg)
 		})
 	}
 }
@@ -774,29 +807,44 @@ func TestSv5Remove(t *testing.T) {
 
 	t.Run("not in queue", func(t *testing.T) {
 		env := sv5NewEnv(t)
-		require.ErrorIs(t, env.svc.Remove(ctx, 1, payload), ErrNotInQueue)
+		require.ErrorIs(t, env.svc.Remove(ctx, 1, payload, nil), ErrNotInQueue)
 	})
 
 	t.Run("entry lookup failure", func(t *testing.T) {
 		env := sv5NewEnv(t)
 		env.entries.errs["Find"] = errSv5Boom
-		require.ErrorContains(t, env.svc.Remove(ctx, 1, payload), "find merge queue entry")
+		require.ErrorContains(t, env.svc.Remove(ctx, 1, payload, nil), "find merge queue entry")
 	})
 
 	t.Run("queue lookup failure", func(t *testing.T) {
 		env := sv5NewEnv(t)
 		env.addEntry(1, enum.MergeQueueEntryStateMergePending)
 		env.entries.entries[1].MergeQueueID = 42
-		require.ErrorContains(t, env.svc.Remove(ctx, 1, payload), "find merge queue")
+		require.ErrorContains(t, env.svc.Remove(ctx, 1, payload, nil), "find merge queue")
 	})
 
 	t.Run("removes the entry and reports the update", func(t *testing.T) {
 		env := sv5NewEnv(t)
 		env.addEntry(1, enum.MergeQueueEntryStateMergePending)
-		require.NoError(t, env.svc.Remove(ctx, 1, payload))
+		require.NoError(t, env.svc.Remove(ctx, 1, payload, nil))
 		require.Equal(t, []int64{1}, env.entries.deleted)
 		require.Equal(t, 1, env.producer.count())
 		require.Len(t, env.activity.payloads, 1)
+	})
+
+	t.Run("activity is attributed to the system user without a session", func(t *testing.T) {
+		env := sv5NewEnv(t)
+		env.addEntry(1, enum.MergeQueueEntryStateMergePending)
+		require.NoError(t, env.svc.Remove(ctx, 1, payload, nil))
+		require.Equal(t, []int64{sv5SystemPrincipalID}, env.activity.principalIDs)
+	})
+
+	t.Run("activity is attributed to the user of the provided session", func(t *testing.T) {
+		env := sv5NewEnv(t)
+		env.addEntry(1, enum.MergeQueueEntryStateMergePending)
+		require.NoError(t, env.svc.Remove(ctx, 1, payload, sv5UserSession()))
+		require.Equal(t, []int64{sv5UserPrincipalID}, env.activity.principalIDs)
+		require.Equal(t, 1, env.producer.count())
 	})
 }
 
@@ -816,7 +864,7 @@ func TestSv5RemoveRebuildsChains(t *testing.T) {
 	next.ChecksCommitSHA = sv5SHA(60)
 	pending := env.addEntry(4, enum.MergeQueueEntryStateMergePending)
 
-	require.NoError(t, env.svc.remove(ctx, 2, payload))
+	require.NoError(t, env.svc.remove(ctx, 2, payload, nil))
 
 	require.Equal(t, enum.MergeQueueEntryStateChecksPending, group.State, "orphaned group member is re-queued")
 	require.True(t, group.ChecksCommitSHA.IsEmpty())
@@ -834,7 +882,7 @@ func TestSv5RemoveErrors(t *testing.T) {
 		env := sv5NewEnv(t)
 		env.addEntry(1, enum.MergeQueueEntryStateMergePending)
 		env.prs.prs[1].TargetBranch = "other"
-		require.ErrorIs(t, env.svc.remove(ctx, 1, payload), ErrNotInQueue)
+		require.ErrorIs(t, env.svc.remove(ctx, 1, payload, nil), ErrNotInQueue)
 	})
 
 	t.Run("not an entry of the queue", func(t *testing.T) {
@@ -842,14 +890,14 @@ func TestSv5RemoveErrors(t *testing.T) {
 		env.addEntry(1, enum.MergeQueueEntryStateMergePending)
 		env.addEntry(2, enum.MergeQueueEntryStateMergePending)
 		delete(env.entries.entries, 2)
-		require.ErrorIs(t, env.svc.remove(ctx, 2, payload), ErrNotInQueue)
+		require.ErrorIs(t, env.svc.remove(ctx, 2, payload, nil), ErrNotInQueue)
 	})
 
 	t.Run("merged pull request gets no activity", func(t *testing.T) {
 		env := sv5NewEnv(t)
 		env.addEntry(1, enum.MergeQueueEntryStateMergePending)
 		env.prs.prs[1].State = enum.PullReqStateMerged
-		require.NoError(t, env.svc.remove(ctx, 1, payload))
+		require.NoError(t, env.svc.remove(ctx, 1, payload, nil))
 		require.Empty(t, env.activity.payloads)
 	})
 
@@ -873,7 +921,7 @@ func TestSv5RemoveErrors(t *testing.T) {
 			default:
 				env.entries.errs[key] = errSv5Boom
 			}
-			require.ErrorContains(t, env.svc.remove(ctx, 1, payload), msg)
+			require.ErrorContains(t, env.svc.remove(ctx, 1, payload, nil), msg)
 		})
 	}
 }

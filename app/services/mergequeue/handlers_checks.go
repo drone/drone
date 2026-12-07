@@ -94,7 +94,7 @@ func (s *Service) handlerCheckFinished(
 	if !mergeQueueSetup.IsActive() {
 		err = s.RemoveAll(ctx, repo, q.Branch, types.PullRequestActivityPayloadMergeQueueRemove{
 			Reason: enum.MergeQueueRemovalReasonNoQueue,
-		})
+		}, nil)
 		if err != nil {
 			return fmt.Errorf("failed to clear merge queue: %w", err)
 		}
@@ -121,7 +121,7 @@ func (s *Service) handlerCheckFinished(
 			CheckLink:       checkLink,
 			MergeQueueCheck: checkIdent,
 			MergeCommitSHA:  commitSHA.String(),
-		})
+		}, nil)
 		if errors.Is(err, ErrNotInQueue) {
 			// Perhaps a check was running after the PR has already been taken from the merge queue.
 			return nil

@@ -44,7 +44,7 @@ func (c *Controller) MergeQueueRemove(
 
 	err = c.mergeQueueService.Remove(ctx, pr.ID, types.PullRequestActivityPayloadMergeQueueRemove{
 		Reason: enum.MergeQueueRemovalReasonManual,
-	})
+	}, session)
 	if errors.Is(err, mergequeue.ErrNotInQueue) {
 		return usererror.BadRequest("Pull request is not in merge queue.")
 	}

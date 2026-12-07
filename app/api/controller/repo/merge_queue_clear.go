@@ -46,7 +46,7 @@ func (c *Controller) MergeQueueClear(
 
 	err = c.mergeQueueService.RemoveAll(ctx, repo, branch, types.PullRequestActivityPayloadMergeQueueRemove{
 		Reason: enum.MergeQueueRemovalReasonManual,
-	})
+	}, session)
 	if err != nil && !errors.Is(err, store.ErrResourceNotFound) {
 		return fmt.Errorf("failed to remove all merge queue entries: %w", err)
 	}

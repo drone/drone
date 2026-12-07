@@ -875,7 +875,7 @@ func TestSvbRemove(t *testing.T) {
 	remove := func(env *svbEnv, id int64) error {
 		return env.svc.remove(ctx, id, types.PullRequestActivityPayloadMergeQueueRemove{
 			Reason: enum.MergeQueueRemovalReasonCheckFail,
-		})
+		}, nil)
 	}
 
 	t.Run("removing the chain leader re-queues the group and cancels the rest", func(t *testing.T) {
@@ -929,54 +929,54 @@ func TestSvbRemove(t *testing.T) {
 	t.Run("public Remove reports an event", func(t *testing.T) {
 		env := setup(t)
 		payload := types.PullRequestActivityPayloadMergeQueueRemove{Reason: enum.MergeQueueRemovalReasonCheckFail}
-		require.NoError(t, env.svc.Remove(ctx, 2, payload))
+		require.NoError(t, env.svc.Remove(ctx, 2, payload, nil))
 		require.Equal(t, 1, env.producer.count())
 
-		require.ErrorIs(t, env.svc.Remove(ctx, 99, payload), ErrNotInQueue)
+		require.ErrorIs(t, env.svc.Remove(ctx, 99, payload, nil), ErrNotInQueue)
 
 		env = setup(t)
 		env.entries.errs["Find"] = errSvbBoom
-		require.ErrorIs(t, env.svc.Remove(ctx, 2, payload), errSvbBoom)
+		require.ErrorIs(t, env.svc.Remove(ctx, 2, payload, nil), errSvbBoom)
 
 		env = setup(t)
 		env.mqs.errs["Find"] = errSvbBoom
-		require.ErrorIs(t, env.svc.Remove(ctx, 2, payload), errSvbBoom)
+		require.ErrorIs(t, env.svc.Remove(ctx, 2, payload, nil), errSvbBoom)
 
 		env = setup(t)
 		env.prs.errs["Find"] = errSvbBoom
-		require.ErrorIs(t, env.svc.Remove(ctx, 2, payload), errSvbBoom)
+		require.ErrorIs(t, env.svc.Remove(ctx, 2, payload, nil), errSvbBoom)
 	})
 
 	t.Run("RemoveAll with no queue is a no-op", func(t *testing.T) {
 		env := setup(t)
 		payload := types.PullRequestActivityPayloadMergeQueueRemove{Reason: enum.MergeQueueRemovalReasonNoQueue}
-		require.NoError(t, env.svc.RemoveAll(ctx, svbRepo(), "other", payload))
+		require.NoError(t, env.svc.RemoveAll(ctx, svbRepo(), "other", payload, nil))
 
 		env.mqs.errs["FindByRepoAndBranch"] = errSvbBoom
-		require.ErrorIs(t, env.svc.RemoveAll(ctx, svbRepo(), "main", payload), errSvbBoom)
+		require.ErrorIs(t, env.svc.RemoveAll(ctx, svbRepo(), "main", payload, nil), errSvbBoom)
 
 		env = setup(t)
 		env.entries.errs["ListForMergeQueue"] = errSvbBoom
-		require.ErrorIs(t, env.svc.RemoveAll(ctx, svbRepo(), "main", payload), errSvbBoom)
+		require.ErrorIs(t, env.svc.RemoveAll(ctx, svbRepo(), "main", payload, nil), errSvbBoom)
 
 		env = setup(t)
 		env.prs.errs["Find"] = errSvbBoom
-		require.ErrorIs(t, env.svc.RemoveAll(ctx, svbRepo(), "main", payload), errSvbBoom)
+		require.ErrorIs(t, env.svc.RemoveAll(ctx, svbRepo(), "main", payload, nil), errSvbBoom)
 
 		env = setup(t)
 		env.entries.errs["DeleteAll"] = errSvbBoom
-		require.ErrorIs(t, env.svc.RemoveAll(ctx, svbRepo(), "main", payload), errSvbBoom)
+		require.ErrorIs(t, env.svc.RemoveAll(ctx, svbRepo(), "main", payload, nil), errSvbBoom)
 
 		env = setup(t)
 		env.mqs.errs["Delete"] = errSvbBoom
-		require.ErrorIs(t, env.svc.RemoveAll(ctx, svbRepo(), "main", payload), errSvbBoom)
+		require.ErrorIs(t, env.svc.RemoveAll(ctx, svbRepo(), "main", payload, nil), errSvbBoom)
 
 		env = setup(t)
 		for _, pr := range env.prs.prs {
 			pr.SubState = enum.PullReqSubStateMergeQueue
 		}
 		env.prs.errs["Update"] = errSvbBoom
-		require.ErrorIs(t, env.svc.RemoveAll(ctx, svbRepo(), "main", payload), errSvbBoom)
+		require.ErrorIs(t, env.svc.RemoveAll(ctx, svbRepo(), "main", payload, nil), errSvbBoom)
 	})
 }
 

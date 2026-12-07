@@ -46,7 +46,7 @@ func (s *Service) handlerBranchDeleted(
 
 	if err := s.RemoveAll(ctx, repo, branch, types.PullRequestActivityPayloadMergeQueueRemove{
 		Reason: enum.MergeQueueRemovalReasonTargetDeleted,
-	}); err != nil {
+	}, nil); err != nil {
 		return fmt.Errorf("failed to clear merge queue after target branch %q was deleted: %w", branch, err)
 	}
 
