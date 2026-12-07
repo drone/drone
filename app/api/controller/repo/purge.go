@@ -24,6 +24,8 @@ import (
 	"github.com/harness/gitness/app/bootstrap"
 	repoevents "github.com/harness/gitness/app/events/repo"
 	"github.com/harness/gitness/app/githook"
+	"github.com/harness/gitness/app/paths"
+	"github.com/harness/gitness/audit"
 	"github.com/harness/gitness/errors"
 	"github.com/harness/gitness/git"
 	"github.com/harness/gitness/types"
@@ -111,6 +113,22 @@ func (c *Controller) PurgeNoAuth(
 			RepoPath: repo.Path,
 		},
 	)
+
+	principal := bootstrap.NewSystemServiceSession().Principal
+	if session != nil {
+		principal = session.Principal
+	}
+
+	err = c.auditService.Log(ctx,
+		principal,
+		audit.NewResource(audit.ResourceTypeRepository, repo.Identifier),
+		audit.ActionPurged,
+		paths.Parent(repo.Path),
+		audit.WithOldObject(audit.RepositoryObject{Repository: *repo}),
+	)
+	if err != nil {
+		log.Ctx(ctx).Warn().Msgf("failed to insert audit log for purge repository operation: %s", err)
+	}
 
 	return nil
 }

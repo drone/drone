@@ -24,10 +24,14 @@ import (
 	"github.com/harness/gitness/app/api/usererror"
 	"github.com/harness/gitness/app/auth"
 	repoevents "github.com/harness/gitness/app/events/repo"
+	"github.com/harness/gitness/app/paths"
+	"github.com/harness/gitness/audit"
 	"github.com/harness/gitness/errors"
 	"github.com/harness/gitness/store"
 	"github.com/harness/gitness/types"
 	"github.com/harness/gitness/types/enum"
+
+	"github.com/rs/zerolog/log"
 )
 
 type RestoreInput struct {
@@ -72,7 +76,24 @@ func (c *Controller) Restore(
 		parentID = space.ID
 	}
 
-	return c.RestoreNoAuth(ctx, session, repo, in.NewIdentifier, parentID)
+	out, err := c.RestoreNoAuth(ctx, session, repo, in.NewIdentifier, parentID)
+	if err != nil {
+		return nil, err
+	}
+
+	err = c.auditService.Log(ctx,
+		session.Principal,
+		audit.NewResource(audit.ResourceTypeRepository, out.Identifier),
+		audit.ActionRestored,
+		paths.Parent(out.Path),
+		audit.WithOldObject(audit.RepositoryObject{Repository: *repo}),
+		audit.WithNewObject(audit.RepositoryObject{Repository: out.Repository, IsPublic: out.IsPublic}),
+	)
+	if err != nil {
+		log.Ctx(ctx).Warn().Msgf("failed to insert audit log for restore repository operation: %s", err)
+	}
+
+	return out, nil
 }
 
 func (c *Controller) RestoreNoAuth(

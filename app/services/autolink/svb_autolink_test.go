@@ -346,7 +346,9 @@ func TestSvbAutoLinkUpdate(t *testing.T) {
 	})
 
 	t.Run("wrong scope", func(t *testing.T) {
-		_, err := svbNewService(base(), nil).Update(ctx, Scope{SpaceID: svbI64(1)}, 1, types.Principal{ID: 1}, &AutoLinkUpdateInput{})
+		_, err := svbNewService(base(), nil).Update(ctx, Scope{SpaceID: svbI64(1)}, 1, types.Principal{ID: 1},
+			&AutoLinkUpdateInput{},
+		)
 		require.ErrorIs(t, err, usererror.ErrNotFound)
 	})
 

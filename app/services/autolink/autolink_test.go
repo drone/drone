@@ -292,7 +292,9 @@ func TestService_Update(t *testing.T) {
 
 	t.Run("only the target url", func(t *testing.T) {
 		svc, _, _ := newLink(enum.AutoLinkTypeRegex, `x+`, "https://old.example.com")
-		got, err := svc.Update(t.Context(), scope, 1, types.Principal{ID: 7}, &AutoLinkUpdateInput{TargetURL: ptr("https://new.example.com")})
+		got, err := svc.Update(t.Context(), scope, 1, types.Principal{ID: 7},
+			&AutoLinkUpdateInput{TargetURL: ptr("https://new.example.com")},
+		)
 		require.NoError(t, err)
 		require.Equal(t, "https://new.example.com", got.TargetURL)
 		require.Equal(t, `x+`, got.Pattern)
@@ -327,13 +329,17 @@ func TestService_Update(t *testing.T) {
 
 	t.Run("invalid url", func(t *testing.T) {
 		svc, _, _ := newLink(enum.AutoLinkTypeRegex, `x+`, "https://old.example.com")
-		_, err := svc.Update(t.Context(), scope, 1, types.Principal{ID: 7}, &AutoLinkUpdateInput{TargetURL: ptr("ftp://nope.example.com")})
+		_, err := svc.Update(t.Context(), scope, 1, types.Principal{ID: 7},
+			&AutoLinkUpdateInput{TargetURL: ptr("ftp://nope.example.com")},
+		)
 		require.Error(t, err)
 	})
 
 	t.Run("empty values are ignored", func(t *testing.T) {
 		svc, _, link := newLink(enum.AutoLinkTypeRegex, `x+`, "https://old.example.com")
-		got, err := svc.Update(t.Context(), scope, 1, types.Principal{ID: 7}, &AutoLinkUpdateInput{Pattern: ptr(""), TargetURL: ptr("")})
+		got, err := svc.Update(t.Context(), scope, 1, types.Principal{ID: 7},
+			&AutoLinkUpdateInput{Pattern: ptr(""), TargetURL: ptr("")},
+		)
 		require.NoError(t, err)
 		require.Equal(t, link.TargetURL, got.TargetURL)
 		require.Equal(t, `x+`, got.Pattern)
@@ -341,7 +347,9 @@ func TestService_Update(t *testing.T) {
 
 	t.Run("type only for regex links", func(t *testing.T) {
 		svc, _, _ := newLink(enum.AutoLinkTypePrefixWithNumValue, `JIRA-([0-9]+)`, "https://x.example.com/JIRA-<num>")
-		got, err := svc.Update(t.Context(), scope, 1, types.Principal{ID: 7}, &AutoLinkUpdateInput{Type: ptr(enum.AutoLinkTypePrefixWithNumValue)})
+		got, err := svc.Update(t.Context(), scope, 1, types.Principal{ID: 7},
+			&AutoLinkUpdateInput{Type: ptr(enum.AutoLinkTypePrefixWithNumValue)},
+		)
 		require.NoError(t, err)
 		require.Equal(t, enum.AutoLinkTypePrefixWithNumValue, got.Type)
 	})
@@ -361,7 +369,9 @@ func TestService_Update(t *testing.T) {
 		links.err = nil
 		failing := &failOnUpdate{fakeAutoLinkStore: links, err: boom}
 		svc.autoLinkStore = failing
-		_, err = svc.Update(t.Context(), scope, 1, types.Principal{ID: 7}, &AutoLinkUpdateInput{TargetURL: ptr("https://new.example.com")})
+		_, err = svc.Update(t.Context(), scope, 1, types.Principal{ID: 7},
+			&AutoLinkUpdateInput{TargetURL: ptr("https://new.example.com")},
+		)
 		require.ErrorIs(t, err, boom)
 	})
 }

@@ -19,6 +19,8 @@ import (
 	"fmt"
 
 	"github.com/harness/gitness/app/auth"
+	"github.com/harness/gitness/app/paths"
+	"github.com/harness/gitness/audit"
 	"github.com/harness/gitness/types"
 	"github.com/harness/gitness/types/enum"
 
@@ -110,12 +112,29 @@ func (c *Controller) Move(ctx context.Context,
 	movedRepo.GitURL = c.urlProvider.GenerateGITCloneURL(ctx, movedRepo.Path)
 	movedRepo.GitSSHURL = c.urlProvider.GenerateGITCloneSSHURL(ctx, movedRepo.Path)
 
-	// TODO: add audit log
 	log.Ctx(ctx).Info().Msgf(
 		"Moved repository %s to %s operation performed by %s",
 		repo.Path, movedRepo.Path, session.Principal.Email)
 
-	return GetRepoOutput(ctx, c.publicAccess, c.repoFinder, movedRepo)
+	out, err := GetRepoOutput(ctx, c.publicAccess, c.repoFinder, movedRepo)
+	if err != nil {
+		return nil, err
+	}
+
+	err = c.auditService.Log(ctx,
+		session.Principal,
+		audit.NewResource(audit.ResourceTypeRepository, movedRepo.Identifier,
+			audit.RepoPath, movedRepo.Path),
+		audit.ActionMoved,
+		paths.Parent(movedRepo.Path),
+		audit.WithOldObject(audit.RepositoryObject{Repository: *repo, IsPublic: out.IsPublic}),
+		audit.WithNewObject(audit.RepositoryObject{Repository: *movedRepo, IsPublic: out.IsPublic}),
+	)
+	if err != nil {
+		log.Ctx(ctx).Warn().Msgf("failed to insert audit log for move repository operation: %s", err)
+	}
+
+	return out, nil
 }
 
 func (c *Controller) MoveNoAuth(

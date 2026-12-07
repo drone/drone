@@ -62,14 +62,13 @@ func (auditRepoStore) Find(_ context.Context, id int64) (*types.Repository, erro
 	return &types.Repository{ID: id, Identifier: "rp", Path: "root/sp/rp"}, nil
 }
 
-func newAuditSvc() (*Service, *fakeAutoLinkStore, *mockAuditService) {
-	links := newFakeAutoLinkStore()
+func newAuditSvc() (*Service, *mockAuditService) {
 	m := &mockAuditService{}
-	return NewService(nil, auditSpaceStore{}, auditRepoStore{}, links, m), links, m
+	return NewService(nil, auditSpaceStore{}, auditRepoStore{}, newFakeAutoLinkStore(), m), m
 }
 
 func TestAudit_RepoScope(t *testing.T) {
-	svc, _, m := newAuditSvc()
+	svc, m := newAuditSvc()
 	ctx := t.Context()
 	p := types.Principal{ID: 7}
 	scope := Scope{RepoID: ptr(int64(5))}
@@ -104,7 +103,7 @@ func TestAudit_RepoScope(t *testing.T) {
 }
 
 func TestAudit_SpaceScope(t *testing.T) {
-	svc, _, m := newAuditSvc()
+	svc, m := newAuditSvc()
 	_, err := svc.Create(t.Context(), types.Principal{ID: 1}, Scope{SpaceID: ptr(int64(3))}, &AutoLinkInput{
 		Type: enum.AutoLinkTypeRegex, Pattern: `X-\d+`, TargetURL: "https://example.com/x",
 	})
@@ -116,7 +115,7 @@ func TestAudit_SpaceScope(t *testing.T) {
 }
 
 func TestAudit_UpdateNoChangeSkipped(t *testing.T) {
-	svc, _, m := newAuditSvc()
+	svc, m := newAuditSvc()
 	ctx := t.Context()
 	scope := Scope{RepoID: ptr(int64(5))}
 	created, err := svc.Create(ctx, types.Principal{ID: 1}, scope, &AutoLinkInput{
@@ -131,7 +130,7 @@ func TestAudit_UpdateNoChangeSkipped(t *testing.T) {
 }
 
 func TestAudit_FailureIsBestEffort(t *testing.T) {
-	svc, _, m := newAuditSvc()
+	svc, m := newAuditSvc()
 	m.err = errors.New("audit down")
 	_, err := svc.Create(t.Context(), types.Principal{ID: 1}, Scope{RepoID: ptr(int64(5))}, &AutoLinkInput{
 		Type: enum.AutoLinkTypeRegex, Pattern: `X-\d+`, TargetURL: "https://example.com/x",

@@ -62,11 +62,15 @@ const (
 	ActionDownloaded Action = "downloaded" // artifact download
 	ActionBypassed   Action = "bypassed"
 	ActionForcePush  Action = "forcePush"
+	ActionMoved      Action = "moved"
+	ActionRestored   Action = "restored"
+	ActionPurged     Action = "purged"
 )
 
 func (a Action) Validate() error {
 	switch a {
-	case ActionCreated, ActionUpdated, ActionDeleted, ActionUploaded, ActionDownloaded, ActionBypassed, ActionForcePush:
+	case ActionCreated, ActionUpdated, ActionDeleted, ActionUploaded, ActionDownloaded, ActionBypassed, ActionForcePush,
+		ActionMoved, ActionRestored, ActionPurged:
 		return nil
 	default:
 		return ErrActionUndefined
