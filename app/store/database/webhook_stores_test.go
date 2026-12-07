@@ -218,16 +218,21 @@ func TestWebhookExecutionStore(t *testing.T) {
 	require.Equal(t, "{}", got.Request.Body)
 	require.True(t, got.Retriggerable)
 	require.Nil(t, got.RetriggerOf)
+	require.Nil(t, got.RetriggeredBy)
 
 	_, err = es.Find(ctx, 9999)
 	require.ErrorIs(t, err, gitnessstore.ErrResourceNotFound)
 
 	retrigger := newExecution("trigger-3", now.UnixMilli(), enum.WebhookExecutionResultSuccess)
 	retrigger.RetriggerOf = &old.ID
+	by := int64(1)
+	retrigger.RetriggeredBy = &by
 	require.NoError(t, es.Create(ctx, retrigger))
 	got, err = es.Find(ctx, retrigger.ID)
 	require.NoError(t, err)
 	require.Equal(t, old.ID, *got.RetriggerOf)
+	require.NotNil(t, got.RetriggeredBy)
+	require.Equal(t, by, *got.RetriggeredBy)
 
 	list, err := es.ListForWebhook(ctx, hook.ID, &types.WebhookExecutionFilter{Page: 1, Size: 2})
 	require.NoError(t, err)

@@ -78,6 +78,7 @@ func (s *Service) RetriggerExecution(
 	parentType enum.WebhookParent,
 	webhookIdentifier string,
 	webhookExecutionID int64,
+	retriggeredBy int64,
 ) (*types.WebhookExecutionCore, error) {
 	webhook, err := s.GetWebhookVerifyOwnership(
 		ctx, parentID, parentType, webhookIdentifier)
@@ -91,7 +92,7 @@ func (s *Service) RetriggerExecution(
 		return nil, err
 	}
 
-	executionResult, err := s.WebhookExecutor.RetriggerWebhookExecution(ctx, webhookExecution.ID)
+	executionResult, err := s.WebhookExecutor.RetriggerWebhookExecution(ctx, webhookExecution.ID, &retriggeredBy)
 	if err != nil {
 		return nil, fmt.Errorf("failed to retrigger webhook execution: %w", err)
 	}

@@ -432,7 +432,7 @@ func TestSvcExecuteWebhook_Outcomes(t *testing.T) {
 			ex := svcNewExecutor(t, st, svcURLProvider{})
 			wh := &types.WebhookCore{ID: 1, Enabled: true, URL: srv.URL}
 
-			exec, err := ex.executeWebhook(context.Background(), wh, "trig", enum.WebhookTriggerTagCreated, "x", nil)
+			exec, err := ex.executeWebhook(context.Background(), wh, "trig", enum.WebhookTriggerTagCreated, "x", nil, nil)
 			assert.Equal(t, tt.wantErr, err != nil)
 			require.NotNil(t, exec)
 			assert.Equal(t, tt.wantResult, exec.Result)
@@ -460,7 +460,7 @@ func TestSvcExecuteWebhook_ClientVariants(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			ex := svcNewExecutor(t, newSvcExecStore(), svcURLProvider{})
 			wh := &types.WebhookCore{ID: 1, URL: srv.URL, Type: tt.whType, Insecure: tt.insecure}
-			exec, err := ex.executeWebhook(context.Background(), wh, "t", enum.WebhookTriggerTagCreated, "x", nil)
+			exec, err := ex.executeWebhook(context.Background(), wh, "t", enum.WebhookTriggerTagCreated, "x", nil, nil)
 			require.NoError(t, err)
 			assert.Equal(t, enum.WebhookExecutionResultSuccess, exec.Result)
 		})
@@ -474,7 +474,7 @@ func TestSvcExecuteWebhook_BlockedLoopback(t *testing.T) {
 		svcURLProvider{}, svcEncrypter{}, svcSpacePathStore{}, svcSecretService{}, nil, st, RepoTrigger)
 	wh := &types.WebhookCore{ID: 1, URL: srv.URL}
 
-	exec, err := ex.executeWebhook(context.Background(), wh, "t", enum.WebhookTriggerTagCreated, "x", nil)
+	exec, err := ex.executeWebhook(context.Background(), wh, "t", enum.WebhookTriggerTagCreated, "x", nil, nil)
 	require.Error(t, err)
 	assert.Equal(t, enum.WebhookExecutionResultFatalError, exec.Result)
 	assert.Equal(t, 0, captured.count, "blocked destination must never be contacted")
@@ -488,7 +488,7 @@ func TestSvcExecuteWebhook_ConnectionRefused(t *testing.T) {
 	st := newSvcExecStore()
 	ex := svcNewExecutor(t, st, svcURLProvider{})
 	exec, err := ex.executeWebhook(context.Background(),
-		&types.WebhookCore{ID: 1, URL: url}, "t", enum.WebhookTriggerTagCreated, "x", nil)
+		&types.WebhookCore{ID: 1, URL: url}, "t", enum.WebhookTriggerTagCreated, "x", nil, nil)
 	require.Error(t, err)
 	assert.Equal(t, enum.WebhookExecutionResultFatalError, exec.Result)
 	assert.Contains(t, exec.Error, "an error occurred while sending the request")
@@ -498,7 +498,7 @@ func TestSvcExecuteWebhook_URLProviderError(t *testing.T) {
 	st := newSvcExecStore()
 	ex := svcNewExecutor(t, st, svcURLProvider{err: errors.New("no url")})
 	exec, err := ex.executeWebhook(context.Background(),
-		&types.WebhookCore{ID: 1}, "t", enum.WebhookTriggerTagCreated, "x", nil)
+		&types.WebhookCore{ID: 1}, "t", enum.WebhookTriggerTagCreated, "x", nil, nil)
 	require.Error(t, err)
 	assert.Equal(t, enum.WebhookExecutionResultFatalError, exec.Result)
 	require.Len(t, st.created, 1, "execution is stored even if request preparation fails")
@@ -649,25 +649,28 @@ func TestSvcRetriggerWebhookExecution(t *testing.T) {
 	ex := svcNewExecutor(t, st, svcURLProvider{})
 
 	t.Run("not found", func(t *testing.T) {
-		_, err := ex.RetriggerWebhookExecution(context.Background(), 404)
+		_, err := ex.RetriggerWebhookExecution(context.Background(), 404, nil)
 		require.Error(t, err)
 	})
 	t.Run("not retriggerable", func(t *testing.T) {
-		_, err := ex.RetriggerWebhookExecution(context.Background(), 11)
+		_, err := ex.RetriggerWebhookExecution(context.Background(), 11, nil)
 		require.ErrorIs(t, err, ErrWebhookNotRetriggerable)
 	})
 	t.Run("webhook missing", func(t *testing.T) {
-		_, err := ex.RetriggerWebhookExecution(context.Background(), 12)
+		_, err := ex.RetriggerWebhookExecution(context.Background(), 12, nil)
 		require.Error(t, err)
 	})
 	t.Run("success reuses trigger id and body", func(t *testing.T) {
-		res, err := ex.RetriggerWebhookExecution(context.Background(), 10)
+		by := int64(7)
+		res, err := ex.RetriggerWebhookExecution(context.Background(), 10, &by)
 		require.NoError(t, err)
 		require.NoError(t, res.Err)
 		assert.Equal(t, "trigger-10", res.TriggerID)
 		assert.Equal(t, enum.WebhookTriggerTagCreated, res.TriggerType)
 		require.NotNil(t, res.Execution.RetriggerOf)
 		assert.Equal(t, int64(10), *res.Execution.RetriggerOf)
+		require.NotNil(t, res.Execution.RetriggeredBy)
+		assert.Equal(t, int64(7), *res.Execution.RetriggeredBy)
 		assert.JSONEq(t, `{"x":1}`, captured.body)
 	})
 }

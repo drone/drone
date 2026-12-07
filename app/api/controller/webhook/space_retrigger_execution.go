@@ -38,7 +38,8 @@ func (c *Controller) RetriggerExecutionSpace(
 	}
 
 	executionCore, err := c.webhookService.RetriggerExecution(
-		ctx, space.ID, enum.WebhookParentSpace, webhookIdentifier, webhookExecutionID)
+		ctx, space.ID, enum.WebhookParentSpace, webhookIdentifier, webhookExecutionID,
+		session.Principal.ID)
 	if err != nil {
 		return nil, err
 	}

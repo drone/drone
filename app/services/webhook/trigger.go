@@ -140,7 +140,7 @@ func (w *WebhookExecutor) triggerWebhooks(
 		}
 
 		// execute trigger and store output in result
-		results[i].Execution, results[i].Err = w.executeWebhook(ctx, webhook, triggerID, triggerType, body, nil)
+		results[i].Execution, results[i].Err = w.executeWebhook(ctx, webhook, triggerID, triggerType, body, nil, nil)
 	}
 
 	return results, nil
@@ -149,6 +149,7 @@ func (w *WebhookExecutor) triggerWebhooks(
 func (w *WebhookExecutor) RetriggerWebhookExecution(
 	ctx context.Context,
 	webhookExecutionID int64,
+	retriggeredBy *int64,
 ) (*TriggerResult, error) {
 	// find execution
 	webhookExecution, err := w.webhookExecutorStore.Find(ctx, webhookExecutionID)
@@ -176,7 +177,7 @@ func (w *WebhookExecutor) RetriggerWebhookExecution(
 	// NOTE: bBuff.Write(v) will always return (len(v), nil) - no need to error handle
 	body.WriteString(webhookExecution.Request.Body)
 
-	newExecution, err := w.executeWebhook(ctx, webhook, triggerID, triggerType, body, &webhookExecution.ID)
+	newExecution, err := w.executeWebhook(ctx, webhook, triggerID, triggerType, body, &webhookExecution.ID, retriggeredBy)
 	return &TriggerResult{
 		TriggerID:   triggerID,
 		TriggerType: triggerType,
@@ -189,14 +190,15 @@ func (w *WebhookExecutor) RetriggerWebhookExecution(
 //nolint:gocognit // refactor into smaller chunks if necessary.
 func (w *WebhookExecutor) executeWebhook(
 	ctx context.Context, webhook *types.WebhookCore, triggerID string,
-	triggerType enum.WebhookTrigger, body any, rerunOfID *int64,
+	triggerType enum.WebhookTrigger, body any, rerunOfID, retriggeredBy *int64,
 ) (*types.WebhookExecutionCore, error) {
 	// build execution entry on the fly (save no matter what)
 	execution := types.WebhookExecutionCore{
-		RetriggerOf: rerunOfID,
-		WebhookID:   webhook.ID,
-		TriggerID:   triggerID,
-		TriggerType: triggerType,
+		RetriggerOf:   rerunOfID,
+		RetriggeredBy: retriggeredBy,
+		WebhookID:     webhook.ID,
+		TriggerID:     triggerID,
+		TriggerType:   triggerType,
 		// for unexpected errors we don't retry - protect the system. User can retrigger manually (if body was set)
 		Result: enum.WebhookExecutionResultFatalError,
 		Error:  "An unknown error occurred",
@@ -542,6 +544,7 @@ func CoreWebhookExecutionToGitnessWebhookExecution(execution *types.WebhookExecu
 		Request:       execution.Request,
 		Response:      execution.Response,
 		RetriggerOf:   execution.RetriggerOf,
+		RetriggeredBy: execution.RetriggeredBy,
 		Retriggerable: execution.Retriggerable,
 		Duration:      execution.Duration,
 		Created:       execution.Created,
@@ -559,6 +562,7 @@ func GitnessWebhookExecutionToWebhookExecutionCore(execution *types.WebhookExecu
 		Request:       execution.Request,
 		Response:      execution.Response,
 		RetriggerOf:   execution.RetriggerOf,
+		RetriggeredBy: execution.RetriggeredBy,
 		Retriggerable: execution.Retriggerable,
 		Duration:      execution.Duration,
 		Created:       execution.Created,

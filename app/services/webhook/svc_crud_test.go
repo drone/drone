@@ -474,9 +474,11 @@ func TestSvcExecutions(t *testing.T) {
 		h.execs.listErr = nil
 	})
 	t.Run("retrigger", func(t *testing.T) {
-		exec, err := h.svc.RetriggerExecution(ctx, 1, enum.WebhookParentRepo, "hook", 1)
+		exec, err := h.svc.RetriggerExecution(ctx, 1, enum.WebhookParentRepo, "hook", 1, 42)
 		require.NoError(t, err)
 		assert.Equal(t, enum.WebhookExecutionResultSuccess, exec.Result)
+		require.NotNil(t, exec.RetriggeredBy)
+		assert.Equal(t, int64(42), *exec.RetriggeredBy)
 		require.NotNil(t, exec.RetriggerOf)
 		assert.Equal(t, int64(1), *exec.RetriggerOf)
 		assert.EqualValues(t, 1, h.receiver.last(t).Body["a"])

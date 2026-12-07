@@ -48,6 +48,7 @@ type WebhookExecutionStore struct {
 type webhookExecution struct {
 	ID                 int64                       `db:"webhook_execution_id"`
 	RetriggerOf        null.Int                    `db:"webhook_execution_retrigger_of"`
+	RetriggeredBy      null.Int                    `db:"webhook_execution_retriggered_by"`
 	Retriggerable      bool                        `db:"webhook_execution_retriggerable"`
 	WebhookID          int64                       `db:"webhook_execution_webhook_id"`
 	TriggerType        enum.WebhookTrigger         `db:"webhook_execution_trigger_type"`
@@ -70,6 +71,7 @@ const (
 		 webhook_execution_id
 		,webhook_execution_retrigger_of
 		,webhook_execution_retriggerable
+		,webhook_execution_retriggered_by
 		,webhook_execution_webhook_id
 		,webhook_execution_trigger_type
 		,webhook_execution_trigger_id
@@ -111,6 +113,7 @@ func (s *WebhookExecutionStore) Create(ctx context.Context, execution *types.Web
 	INSERT INTO webhook_executions (
 		 webhook_execution_retrigger_of
 		,webhook_execution_retriggerable
+		,webhook_execution_retriggered_by
 		,webhook_execution_webhook_id
 		,webhook_execution_trigger_type
 		,webhook_execution_trigger_id
@@ -128,6 +131,7 @@ func (s *WebhookExecutionStore) Create(ctx context.Context, execution *types.Web
 	) values (
 		 :webhook_execution_retrigger_of
 		,:webhook_execution_retriggerable
+		,:webhook_execution_retriggered_by
 		,:webhook_execution_webhook_id
 		,:webhook_execution_trigger_type
 		,:webhook_execution_trigger_id
@@ -258,6 +262,7 @@ func mapToWebhookExecution(execution *webhookExecution) *types.WebhookExecution 
 	return &types.WebhookExecution{
 		ID:            execution.ID,
 		RetriggerOf:   execution.RetriggerOf.Ptr(),
+		RetriggeredBy: execution.RetriggeredBy.Ptr(),
 		Retriggerable: execution.Retriggerable,
 		Created:       execution.Created,
 		WebhookID:     execution.WebhookID,
@@ -284,6 +289,7 @@ func mapToInternalWebhookExecution(execution *types.WebhookExecution) *webhookEx
 	return &webhookExecution{
 		ID:                 execution.ID,
 		RetriggerOf:        null.IntFromPtr(execution.RetriggerOf),
+		RetriggeredBy:      null.IntFromPtr(execution.RetriggeredBy),
 		Retriggerable:      execution.Retriggerable,
 		Created:            execution.Created,
 		WebhookID:          execution.WebhookID,

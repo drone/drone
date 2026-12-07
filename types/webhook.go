@@ -155,6 +155,7 @@ type WebhookUpdateInput struct {
 type WebhookExecution struct {
 	ID            int64                       `json:"id"`
 	RetriggerOf   *int64                      `json:"retrigger_of,omitempty"`
+	RetriggeredBy *int64                      `json:"retriggered_by,omitempty"`
 	Retriggerable bool                        `json:"retriggerable"`
 	Created       int64                       `json:"created"`
 	WebhookID     int64                       `json:"webhook_id"`
@@ -232,6 +233,7 @@ type WebhookCore struct {
 type WebhookExecutionCore struct {
 	ID            int64
 	RetriggerOf   *int64
+	RetriggeredBy *int64
 	Retriggerable bool
 	Created       int64
 	WebhookID     int64

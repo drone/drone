@@ -1,0 +1,1 @@
+ALTER TABLE webhook_executions DROP COLUMN webhook_execution_retriggered_by;

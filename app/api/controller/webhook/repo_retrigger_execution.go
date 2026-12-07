@@ -37,7 +37,8 @@ func (c *Controller) RetriggerExecutionRepo(
 		return nil, fmt.Errorf("failed to acquire access to the repo: %w", err)
 	}
 	executionCore, err := c.webhookService.RetriggerExecution(
-		ctx, repo.ID, enum.WebhookParentRepo, webhookIdentifier, webhookExecutionID)
+		ctx, repo.ID, enum.WebhookParentRepo, webhookIdentifier, webhookExecutionID,
+		session.Principal.ID)
 	if err != nil {
 		return nil, err
 	}
