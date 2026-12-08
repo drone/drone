@@ -45,6 +45,8 @@ func (c *Controller) ListCommitTags(ctx context.Context,
 		Order:         mapToRPCSortOrder(filter.Order),
 		Page:          int32(filter.Page), //nolint:gosec
 		PageSize:      int32(filter.Size), //nolint:gosec
+		Contains:      filter.Contains,
+		PointsAt:      filter.PointsAt,
 	})
 	if err != nil {
 		return nil, err

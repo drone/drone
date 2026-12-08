@@ -60,6 +60,10 @@ type BranchFilter struct {
 	Page          int                   `json:"page"`
 	Size          int                   `json:"size"`
 	IncludeCommit bool                  `json:"include_commit"`
+	// Contains, if set, restricts the result to branches whose history contains the given commit.
+	Contains string `json:"contains"`
+	// PointsAt, if set, restricts the result to branches whose tip is exactly the given commit.
+	PointsAt string `json:"points_at"`
 	BranchMetadataOptions
 }
 
@@ -70,6 +74,10 @@ type TagFilter struct {
 	Order enum.Order         `json:"order"`
 	Page  int                `json:"page"`
 	Size  int                `json:"size"`
+	// Contains, if set, restricts the result to tags whose history contains the given commit.
+	Contains string `json:"contains"`
+	// PointsAt, if set, restricts the result to tags that point at the given commit.
+	PointsAt string `json:"points_at"`
 }
 
 type ChangeStats struct {

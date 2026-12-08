@@ -83,6 +83,10 @@ type ListBranchesParams struct {
 	Order         SortOrder
 	Page          int32
 	PageSize      int32
+	// Contains, if set, restricts the result to branches whose history contains the given commit.
+	Contains string
+	// PointsAt, if set, restricts the result to branches whose tip is exactly the given commit.
+	PointsAt string
 }
 
 type ListBranchesOutput struct {
@@ -185,6 +189,8 @@ func (s *Service) ListBranches(ctx context.Context, params *ListBranchesParams) 
 		Order:         mapToSortOrder(params.Order),
 		Page:          params.Page,
 		PageSize:      params.PageSize,
+		Contains:      params.Contains,
+		PointsAt:      params.PointsAt,
 	})
 	if err != nil {
 		return nil, err
@@ -255,6 +261,8 @@ func (s *Service) listBranchesLoadReferenceData(
 		Order:      filter.Order,
 		Fields:     listBranchesRefFields,
 		Instructor: instructor,
+		Contains:   filter.Contains,
+		PointsAt:   filter.PointsAt,
 		// we don't do any post-filtering, restrict git to only return as many elements as pagination needs.
 		MaxWalkDistance: endsAfter,
 	}

@@ -56,6 +56,9 @@ const (
 	QueryParamIncludePullReqs   = "include_pullreqs"
 	QueryParamIncludeMergeQueue = "include_merge_queue"
 	QueryParamMaxDivergence     = "max_divergence"
+
+	QueryParamContains = "contains"
+	QueryParamPointsAt = "points_at"
 )
 
 func GetGitRefFromQueryOrDefault(r *http.Request, deflt string) string {
@@ -167,6 +170,8 @@ func ParseBranchFilter(r *http.Request) (*types.BranchFilter, error) {
 		Page:                  ParsePage(r),
 		Size:                  ParseLimit(r),
 		IncludeCommit:         includeCommit,
+		Contains:              QueryParamOrDefault(r, QueryParamContains, ""),
+		PointsAt:              QueryParamOrDefault(r, QueryParamPointsAt, ""),
 		BranchMetadataOptions: metadataOptions,
 	}, nil
 }
@@ -181,11 +186,13 @@ func ParseSortTag(r *http.Request) enum.TagSortOption {
 // ParseTagFilter extracts the tag filter from the url.
 func ParseTagFilter(r *http.Request) *types.TagFilter {
 	return &types.TagFilter{
-		Query: ParseQuery(r),
-		Sort:  ParseSortTag(r),
-		Order: ParseOrder(r),
-		Page:  ParsePage(r),
-		Size:  ParseLimit(r),
+		Query:    ParseQuery(r),
+		Sort:     ParseSortTag(r),
+		Order:    ParseOrder(r),
+		Page:     ParsePage(r),
+		Size:     ParseLimit(r),
+		Contains: QueryParamOrDefault(r, QueryParamContains, ""),
+		PointsAt: QueryParamOrDefault(r, QueryParamPointsAt, ""),
 	}
 }
 

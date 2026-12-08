@@ -48,6 +48,8 @@ func (c *Controller) ListBranches(ctx context.Context,
 		Order:         mapToRPCSortOrder(filter.Order),
 		Page:          int32(filter.Page), //nolint:gosec
 		PageSize:      int32(filter.Size), //nolint:gosec
+		Contains:      filter.Contains,
+		PointsAt:      filter.PointsAt,
 	})
 	if err != nil {
 		return nil, false, fmt.Errorf("fail to get the list of branches from git: %w", err)

@@ -56,6 +56,10 @@ type ListCommitTagsParams struct {
 	Order         SortOrder
 	Page          int32
 	PageSize      int32
+	// Contains, if set, restricts the result to tags whose history contains the given commit.
+	Contains string
+	// PointsAt, if set, restricts the result to tags that point at the given commit.
+	PointsAt string
 }
 
 type ListCommitTagsOutput struct {
@@ -380,6 +384,8 @@ func (s *Service) listCommitTagsLoadReferenceData(
 		Order:      mapToSortOrder(params.Order),
 		Fields:     listCommitTagsRefFields,
 		Instructor: instructor,
+		Contains:   params.Contains,
+		PointsAt:   params.PointsAt,
 		// we do post-filtering, so we can't restrict the git output ...
 		MaxWalkDistance: 0,
 	}

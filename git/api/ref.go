@@ -98,6 +98,16 @@ type WalkReferencesOptions struct {
 	// OPTIONAL. A value of <= 0 will walk all references.
 	// WARNING: Skipped elements count towards the walking distance
 	MaxWalkDistance int32
+
+	// Contains, if set, restricts the walk to refs whose history contains the commit
+	// (`for-each-ref --contains`). Any commit-ish value; non-commit/unknown is rejected
+	// with InvalidArgument. OPTIONAL.
+	Contains string
+
+	// PointsAt, if set, restricts the walk to refs whose tip IS the commit
+	// (`for-each-ref --points-at`). Any commit-ish value; non-commit/unknown is rejected
+	// with InvalidArgument. OPTIONAL.
+	PointsAt string
 }
 
 func DefaultInstructor(
@@ -136,6 +146,23 @@ func (g *Git) WalkReferences(
 		opts.Sort = GitReferenceFieldRefName
 	}
 
+	// Resolve the commit-ish filters up-front: this validates the input and canonicalizes
+	// it, so the SHA handed to for-each-ref is exactly the object we validated.
+	if opts.Contains != "" {
+		resolved, err := g.resolveCommitFilter(ctx, repoPath, "contains", opts.Contains)
+		if err != nil {
+			return err
+		}
+		opts.Contains = resolved
+	}
+	if opts.PointsAt != "" {
+		resolved, err := g.resolveCommitFilter(ctx, repoPath, "points_at", opts.PointsAt)
+		if err != nil {
+			return err
+		}
+		opts.PointsAt = resolved
+	}
+
 	// prepare for-each-ref input
 	sortArg := mapToReferenceSortingArgument(opts.Sort, opts.Order)
 	rawFields := make([]string, len(opts.Fields))
@@ -155,6 +182,12 @@ func (g *Git) WalkReferences(
 			command.WithFlag("--count", strconv.Itoa(int(opts.MaxWalkDistance))),
 			command.WithFlag("--ignore-case"),
 		)
+		if opts.Contains != "" {
+			cmd.Add(command.WithFlag("--contains", opts.Contains))
+		}
+		if opts.PointsAt != "" {
+			cmd.Add(command.WithFlag("--points-at", opts.PointsAt))
+		}
 		cmd.Add(command.WithArg(opts.Patterns...))
 		err := cmd.Run(ctx,
 			command.WithDir(repoPath),
@@ -171,6 +204,19 @@ func (g *Git) WalkReferences(
 
 	parser := format.Parser(pipeOut)
 	return walkReferenceParser(parser, handler, opts)
+}
+
+// resolveCommitFilter validates a contains/points_at value and returns its canonical
+// commit SHA. The `^{commit}` peel rejects non-commit objects and valid-looking-but-
+// nonexistent SHAs (plain rev-parse would echo those back with exit 0). Failures are
+// client-caused, so they map to InvalidArgument (400) not Internal (500); the git error
+// is retained via SetErr for logging.
+func (g *Git) resolveCommitFilter(ctx context.Context, repoPath, name, value string) (string, error) {
+	commitSHA, err := g.ResolveRev(ctx, repoPath, value+"^{commit}")
+	if err != nil {
+		return "", errors.InvalidArgumentf("invalid '%s' filter %q", name, value).SetErr(err)
+	}
+	return commitSHA.String(), nil
 }
 
 func walkReferenceParser(

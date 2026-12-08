@@ -82,6 +82,10 @@ func NewParser(r io.Reader, format Format) *Parser {
 //	{ "objecttype": "tag", "refname:short": "v1.16.4", "object": "f460b7543ed500e49c133c2cd85c8c55ee9dbe27" }
 func (p *Parser) Next() map[string]string {
 	if !p.scanner.Scan() {
+		// Scan returns false on EOF or a read error. Capture the error (if any) so
+		// Err() surfaces it; otherwise an upstream git failure (e.g. a bad --contains
+		// revision closing the pipe with an error) is silently reported as empty.
+		p.err = p.scanner.Err()
 		return nil
 	}
 	fields, err := p.parseRef(p.scanner.Text())

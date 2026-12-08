@@ -581,6 +581,42 @@ var queryParameterQueryTags = openapi3.ParameterOrRef{
 	},
 }
 
+// QueryParameterContains is the ref "contains commit" filter, exported for reuse by downstream specs.
+var QueryParameterContains = openapi3.ParameterOrRef{
+	Parameter: &openapi3.Parameter{
+		Name: request.QueryParamContains,
+		In:   openapi3.ParameterInQuery,
+		Description: ptr.String(
+			"Only return refs whose history contains the given commit (reachable from the ref tip). " +
+				"Accepts any revision that resolves to a commit (SHA, branch or tag); " +
+				"an unknown or non-commit value returns 400."),
+		Required: ptr.Bool(false),
+		Schema: &openapi3.SchemaOrRef{
+			Schema: &openapi3.Schema{
+				Type: ptrSchemaType(openapi3.SchemaTypeString),
+			},
+		},
+	},
+}
+
+// QueryParameterPointsAt is the ref "points at commit" filter, exported for reuse by downstream specs.
+var QueryParameterPointsAt = openapi3.ParameterOrRef{
+	Parameter: &openapi3.Parameter{
+		Name: request.QueryParamPointsAt,
+		In:   openapi3.ParameterInQuery,
+		Description: ptr.String(
+			"Only return refs that point directly at the given commit (the ref tip is the commit). " +
+				"Accepts any revision that resolves to a commit (SHA, branch or tag); " +
+				"an unknown or non-commit value returns 400."),
+		Required: ptr.Bool(false),
+		Schema: &openapi3.SchemaOrRef{
+			Schema: &openapi3.Schema{
+				Type: ptrSchemaType(openapi3.SchemaTypeString),
+			},
+		},
+	},
+}
+
 var queryParameterAfterCommits = openapi3.ParameterOrRef{
 	Parameter: &openapi3.Parameter{
 		Name:        request.QueryParamAfter,
@@ -1136,6 +1172,7 @@ func repoOperations(reflector *openapi3.Reflector) {
 		queryParameterIncludeCommit,
 		queryParameterIncludeChecks, queryParameterIncludeRules, queryParameterIncludePullReqs,
 		queryParameterIncludeMergeQueue, queryParameterMaxDivergence,
+		QueryParameterContains, QueryParameterPointsAt,
 	)
 	_ = reflector.SetRequest(&opListBranches, new(listBranchesRequest), http.MethodGet)
 	_ = reflector.SetJSONResponse(&opListBranches, []types.BranchExtended{}, http.StatusOK)
@@ -1150,7 +1187,8 @@ func repoOperations(reflector *openapi3.Reflector) {
 	opListTags.WithMapOfAnything(map[string]any{"operationId": "listTags"})
 	opListTags.WithParameters(queryParameterIncludeCommit,
 		queryParameterQueryTags, queryParameterOrder, queryParameterSortTags,
-		QueryParameterPage, QueryParameterLimit)
+		QueryParameterPage, QueryParameterLimit,
+		QueryParameterContains, QueryParameterPointsAt)
 	_ = reflector.SetRequest(&opListTags, new(listTagsRequest), http.MethodGet)
 	_ = reflector.SetJSONResponse(&opListTags, []*types.CommitTag{}, http.StatusOK)
 	_ = reflector.SetJSONResponse(&opListTags, new(usererror.Error), http.StatusInternalServerError)

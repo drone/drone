@@ -40,6 +40,10 @@ type BranchFilter struct {
 	Sort          GitReferenceField
 	Order         SortOrder
 	IncludeCommit bool
+	// Contains, if set, restricts the result to branches whose history contains the given commit.
+	Contains string
+	// PointsAt, if set, restricts the result to branches whose tip is exactly the given commit.
+	PointsAt string
 }
 
 // BranchPrefix base dir of the branch information file store on git.
