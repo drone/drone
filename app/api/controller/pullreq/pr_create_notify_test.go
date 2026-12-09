@@ -20,6 +20,7 @@ import (
 	"testing"
 
 	"github.com/harness/gitness/app/auth"
+	"github.com/harness/gitness/app/services/usergroup"
 	"github.com/harness/gitness/app/store"
 	"github.com/harness/gitness/git/sha"
 	mockpullreq "github.com/harness/gitness/mocks/pullreq"
@@ -211,5 +212,68 @@ func TestReportPullReqCreated_EmitsEventAndPerSourceNotifications(t *testing.T) 
 	// One principal lookup per non-empty group source (requested/owner/default).
 	if principalStore.calls != 3 {
 		t.Fatalf("expected 3 principal lookups (one per group source), got %d", principalStore.calls)
+	}
+}
+
+// TestGroupMembersForNotification_JoinsGroupNamesAndSkipsActor: a member in two groups gets one
+// entry with both names (sorted, Identifier as fallback), and the actor is skipped.
+func TestGroupMembersForNotification_JoinsGroupNamesAndSkipsActor(t *testing.T) {
+	t.Parallel()
+
+	groups := map[int64]*types.UserGroup{
+		10: {ID: 10, Name: "platform", Users: []string{"alice", "actor"}},
+		11: {ID: 11, Identifier: "frontend-owners", Users: []string{"alice", "bob"}},
+	}
+	principals := []*types.Principal{
+		{ID: notifyAuthorID, UID: "actor"}, {ID: 2, UID: "alice"}, {ID: 3, UID: "bob"},
+	}
+
+	ids, names := groupMembersForNotification(groups, principals, notifyAuthorID)
+
+	if len(ids) != 2 || ids[0] != 2 || ids[1] != 3 {
+		t.Fatalf("expected member IDs [2 3], got %v", ids)
+	}
+	if names[2] != "frontend-owners, platform" {
+		t.Fatalf("unexpected names for alice: %q", names[2])
+	}
+	if names[3] != "frontend-owners" {
+		t.Fatalf("unexpected names for bob: %q", names[3])
+	}
+	if _, ok := names[notifyAuthorID]; ok {
+		t.Fatalf("actor must not have an entry")
+	}
+}
+
+type memberMapStub struct {
+	usergroup.Service
+	members map[int64][]*types.Principal
+	err     error
+}
+
+func (s *memberMapStub) MapGroupIDsToPrincipals(
+	_ context.Context, _ []int64,
+) (map[int64][]*types.Principal, error) {
+	return s.members, s.err
+}
+
+// TestFillUserGroupMembers_SetsUsersAndToleratesFailure: members are copied into Users, and a
+// lookup failure leaves the groups untouched instead of failing.
+func TestFillUserGroupMembers_SetsUsersAndToleratesFailure(t *testing.T) {
+	t.Parallel()
+
+	groups := map[int64]*types.UserGroup{10: {ID: 10}}
+	ctrl := &Controller{userGroupService: &memberMapStub{
+		members: map[int64][]*types.Principal{10: {{UID: "alice"}, {UID: "bob"}}},
+	}}
+	ctrl.fillUserGroupMembers(context.Background(), groups)
+	if len(groups[10].Users) != 2 || groups[10].Users[0] != "alice" {
+		t.Fatalf("expected Users [alice bob], got %v", groups[10].Users)
+	}
+
+	failing := map[int64]*types.UserGroup{10: {ID: 10}}
+	ctrl = &Controller{userGroupService: &memberMapStub{err: errors.New("platform down")}}
+	ctrl.fillUserGroupMembers(context.Background(), failing)
+	if failing[10].Users != nil {
+		t.Fatalf("expected Users untouched on failure, got %v", failing[10].Users)
 	}
 }

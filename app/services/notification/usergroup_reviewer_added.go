@@ -22,6 +22,7 @@ import (
 	pullreqevents "github.com/harness/gitness/app/events/pullreq"
 	"github.com/harness/gitness/events"
 	"github.com/harness/gitness/types"
+	"github.com/harness/gitness/types/enum"
 )
 
 // ReviewersAddedPayload is used when multiple reviewers are added at once
@@ -75,9 +76,10 @@ func (s *Service) notifyUserGroupReviewerAdded(
 	// Send individual emails to each reviewer (like they were individually added)
 	for _, member := range members {
 		reviewerPayload := &ReviewerAddedPayload{
-			Base:     base,
-			Reviewer: member,
-			Reason:   reviewerAddedReason(event.Payload.Type, true),
+			Base:           base,
+			Reviewer:       member,
+			Reason:         reviewerAddedReason(event.Payload.Type, true),
+			UserGroupNames: event.Payload.GroupNamesByReviewerID[member.ID],
 		}
 
 		err = s.notificationClient.SendReviewerAdded(ctx, []*types.PrincipalInfo{member}, reviewerPayload)
@@ -103,19 +105,52 @@ func (s *Service) processUserGroupReviewerAddedEvent(
 		return nil, nil, fmt.Errorf("failed to get base payload: %w", err)
 	}
 
+	skipIDs, err := s.groupReviewerSkipIDs(ctx, base, event.Payload)
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to get principals to skip: %w", err)
+	}
+
 	members := make([]*types.PrincipalInfo, 0, len(event.Payload.ReviewerIDs))
 	for _, reviewerID := range event.Payload.ReviewerIDs {
+		// Skip before the cache lookup; this also deduplicates repeated IDs.
+		if _, skip := skipIDs[reviewerID]; skip {
+			continue
+		}
+		skipIDs[reviewerID] = struct{}{}
+
 		principal, err := s.principalInfoCache.Get(ctx, reviewerID)
 		if err != nil {
 			return nil, nil, fmt.Errorf("failed to get reviewer from principalInfoCache: %w", err)
-		}
-
-		if principal.ID == base.Author.ID {
-			continue
 		}
 
 		members = append(members, principal)
 	}
 
 	return base, members, nil
+}
+
+// groupReviewerSkipIDs returns principals who must not be mailed: the author, the actor,
+// and members who already reviewed the PR. Pending reviewers are still mailed, since each
+// way of being added is worth knowing about (CODE-3235).
+func (s *Service) groupReviewerSkipIDs(
+	ctx context.Context,
+	base *BasePullReqPayload,
+	payload *pullreqevents.UserGroupReviewerAddedPayload,
+) (map[int64]struct{}, error) {
+	skipIDs := map[int64]struct{}{
+		base.Author.ID:      {},
+		payload.PrincipalID: {},
+	}
+
+	reviewers, err := s.pullReqReviewersStore.List(ctx, base.PullReq.ID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list pull request reviewers: %w", err)
+	}
+	for _, reviewer := range reviewers {
+		if reviewer.ReviewDecision != "" && reviewer.ReviewDecision != enum.PullReqReviewDecisionPending {
+			skipIDs[reviewer.PrincipalID] = struct{}{}
+		}
+	}
+
+	return skipIDs, nil
 }

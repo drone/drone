@@ -581,6 +581,7 @@ func (c *Controller) prepareRequestedReviewers(
 		if err != nil {
 			return nil, nil, fmt.Errorf("failed to find many user groups by IDs: %w", err)
 		}
+		c.fillUserGroupMembers(ctx, userGroupMap)
 	}
 
 	return principalMap, userGroupMap, nil
@@ -725,21 +726,70 @@ func (c *Controller) notifyUserGroupReviewersAdded(
 		return
 	}
 
-	principalIDs := make([]int64, 0, len(principals))
-	for _, member := range principals {
-		if member.ID == session.Principal.ID {
-			continue
-		}
-		principalIDs = append(principalIDs, member.ID)
-	}
-
+	principalIDs, groupNames := groupMembersForNotification(
+		userGroupReviewerMap, principals, session.Principal.ID,
+	)
 	if len(principalIDs) == 0 {
 		return
 	}
 
 	c.reportUserGroupReviewerAdded(
-		ctx, &session.Principal, pr, maps.Keys(userGroupReviewerMap), principalIDs, reviewerType,
+		ctx, &session.Principal, pr, maps.Keys(userGroupReviewerMap), principalIDs, groupNames, reviewerType,
 	)
+}
+
+// groupMembersForNotification returns the IDs of the members to notify (the actor is skipped) and,
+// per member, the comma-joined sorted names of the groups they belong to.
+func groupMembersForNotification(
+	userGroupReviewerMap map[int64]*types.UserGroup,
+	principals []*types.Principal,
+	actorID int64,
+) ([]int64, map[int64]string) {
+	namesByUID := make(map[string][]string)
+	for _, userGroup := range userGroupReviewerMap {
+		name := userGroup.Name
+		if name == "" {
+			name = userGroup.Identifier
+		}
+		for _, uid := range userGroup.Users {
+			namesByUID[uid] = append(namesByUID[uid], name)
+		}
+	}
+
+	principalIDs := make([]int64, 0, len(principals))
+	groupNames := make(map[int64]string, len(principals))
+	for _, member := range principals {
+		if member.ID == actorID {
+			continue
+		}
+		principalIDs = append(principalIDs, member.ID)
+
+		names := slices.Clone(namesByUID[member.UID])
+		slices.Sort(names)
+		groupNames[member.ID] = strings.Join(slices.Compact(names), ", ")
+	}
+
+	return principalIDs, groupNames
+}
+
+// fillUserGroupMembers sets Users (member UIDs) on groups that don't carry them yet, so their
+// members can be notified. Best effort: a failure is logged and never fails the pull request.
+func (c *Controller) fillUserGroupMembers(ctx context.Context, userGroupMap map[int64]*types.UserGroup) {
+	groupIDs := maps.Keys(userGroupMap)
+	membersByGroup, err := c.userGroupService.MapGroupIDsToPrincipals(ctx, groupIDs)
+	if err != nil {
+		log.Ctx(ctx).Warn().Err(err).Msg("failed to resolve requested group members for reviewer notifications")
+		return
+	}
+
+	for id, userGroup := range userGroupMap {
+		members := membersByGroup[id]
+		uids := make([]string, 0, len(members))
+		for _, member := range members {
+			uids = append(uids, member.UID)
+		}
+		userGroup.Users = uids
+	}
 }
 
 func (c *Controller) getDefaultReviewers(

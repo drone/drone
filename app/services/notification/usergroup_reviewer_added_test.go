@@ -96,7 +96,8 @@ func TestProcessUserGroupReviewerAddedEvent_ExcludesAuthorFromMembers(t *testing
 				reviewerB.ID: reviewerB,
 			},
 		},
-		urlProvider: &urlProviderStub{prURL: "https://example/pr/99"},
+		urlProvider:           &urlProviderStub{prURL: "https://example/pr/99"},
+		pullReqReviewersStore: &pullReqReviewerStoreStub{},
 	}
 
 	event := &events.Event[*pullreqevents.UserGroupReviewerAddedPayload]{
@@ -144,7 +145,8 @@ func TestProcessUserGroupReviewerAddedEvent_ReturnsErrorWhenReviewerLookupFails(
 				reviewerB.ID: errors.New("cache failure"),
 			},
 		},
-		urlProvider: &urlProviderStub{prURL: "https://example/pr/99"},
+		urlProvider:           &urlProviderStub{prURL: "https://example/pr/99"},
+		pullReqReviewersStore: &pullReqReviewerStoreStub{},
 	}
 
 	event := &events.Event[*pullreqevents.UserGroupReviewerAddedPayload]{
@@ -255,8 +257,9 @@ func TestNotifyUserGroupReviewerAdded_SendsGroupedEmailToAuthorAndIndividualToMe
 				reviewerB.ID: reviewerB,
 			},
 		},
-		urlProvider:        &urlProviderStub{prURL: "https://example/pr/99"},
-		notificationClient: notifClient,
+		urlProvider:           &urlProviderStub{prURL: "https://example/pr/99"},
+		pullReqReviewersStore: &pullReqReviewerStoreStub{},
+		notificationClient:    notifClient,
 	}
 
 	event := &events.Event[*pullreqevents.UserGroupReviewerAddedPayload]{
@@ -309,8 +312,9 @@ func TestNotifyUserGroupReviewerAdded_ReturnsEarlyWhenNoMembers(t *testing.T) {
 				author.ID: author,
 			},
 		},
-		urlProvider:        &urlProviderStub{prURL: "https://example/pr/99"},
-		notificationClient: notifClient,
+		urlProvider:           &urlProviderStub{prURL: "https://example/pr/99"},
+		pullReqReviewersStore: &pullReqReviewerStoreStub{},
+		notificationClient:    notifClient,
 	}
 
 	// Only the author is in the group
@@ -353,8 +357,9 @@ func TestNotifyUserGroupReviewerAdded_ReturnsErrorWhenAuthorEmailFails(t *testin
 				reviewerA.ID: reviewerA,
 			},
 		},
-		urlProvider:        &urlProviderStub{prURL: "https://example/pr/99"},
-		notificationClient: notifClient,
+		urlProvider:           &urlProviderStub{prURL: "https://example/pr/99"},
+		pullReqReviewersStore: &pullReqReviewerStoreStub{},
+		notificationClient:    notifClient,
 	}
 
 	event := &events.Event[*pullreqevents.UserGroupReviewerAddedPayload]{
@@ -399,8 +404,9 @@ func TestNotifyUserGroupReviewerAdded_ReturnsErrorWhenReviewerEmailFails(t *test
 				reviewerB.ID: reviewerB,
 			},
 		},
-		urlProvider:        &urlProviderStub{prURL: "https://example/pr/99"},
-		notificationClient: notifClient,
+		urlProvider:           &urlProviderStub{prURL: "https://example/pr/99"},
+		pullReqReviewersStore: &pullReqReviewerStoreStub{},
+		notificationClient:    notifClient,
 	}
 
 	event := &events.Event[*pullreqevents.UserGroupReviewerAddedPayload]{
@@ -421,6 +427,185 @@ func TestNotifyUserGroupReviewerAdded_ReturnsErrorWhenReviewerEmailFails(t *test
 	// Author email succeeded, but first reviewer email failed
 	require.Len(t, notifClient.reviewersAddedCalls, 1)
 	require.Len(t, notifClient.reviewerAddedCalls, 1) // Only first attempt
+}
+
+type groupEmailFixture struct {
+	author         *types.PrincipalInfo
+	principals     []*types.PrincipalInfo
+	reviewers      []*types.PullReqReviewer
+	actorID        int64
+	eventReviewers []int64
+}
+
+func (f groupEmailFixture) notify(t *testing.T) *testNotificationClient {
+	t.Helper()
+
+	byID := map[int64]*types.PrincipalInfo{f.author.ID: f.author}
+	for _, principal := range f.principals {
+		byID[principal.ID] = principal
+	}
+
+	notifClient := &testNotificationClient{}
+
+	svc := &Service{
+		repoStore: &repoStoreStub{repo: &types.Repository{ID: 10, Path: "space/repo"}},
+		pullReqStore: &pullReqStoreStub{pr: &types.PullReq{
+			ID:        20,
+			Number:    99,
+			CreatedBy: f.author.ID,
+			Title:     "PR title",
+		}},
+		principalInfoCache:    &principalInfoCacheStub{byID: byID},
+		urlProvider:           &urlProviderStub{prURL: "https://example/pr/99"},
+		notificationClient:    notifClient,
+		pullReqReviewersStore: &pullReqReviewerStoreStub{reviewers: f.reviewers},
+	}
+
+	event := &events.Event[*pullreqevents.UserGroupReviewerAddedPayload]{
+		Payload: &pullreqevents.UserGroupReviewerAddedPayload{
+			Base:                 pullreqevents.Base{PullReqID: 20, TargetRepoID: 10, PrincipalID: f.actorID},
+			UserGroupReviewerIDs: []int64{100},
+			ReviewerIDs:          f.eventReviewers,
+		},
+	}
+
+	require.NoError(t, svc.notifyUserGroupReviewerAdded(context.Background(), event))
+
+	return notifClient
+}
+
+func mailedReviewerIDs(c *testNotificationClient) []int64 {
+	ids := make([]int64, 0, len(c.reviewerAddedCalls))
+	for _, call := range c.reviewerAddedCalls {
+		ids = append(ids, call.recipients[0].ID)
+	}
+	return ids
+}
+
+func TestNotifyUserGroupReviewerAdded_StillMailsPendingIndividualReviewer(t *testing.T) {
+	t.Parallel()
+
+	author := &types.PrincipalInfo{ID: 1, DisplayName: "Author", Email: "author@example.com"}
+	alice := &types.PrincipalInfo{ID: 2, DisplayName: "Alice", Email: "alice@example.com"}
+	bob := &types.PrincipalInfo{ID: 3, DisplayName: "Bob", Email: "bob@example.com"}
+
+	// Alice was requested individually and is also in the group: being added via the group is news to her.
+	notifClient := groupEmailFixture{
+		author:     author,
+		principals: []*types.PrincipalInfo{alice, bob},
+		reviewers: []*types.PullReqReviewer{{
+			PrincipalID:    alice.ID,
+			Type:           enum.PullReqReviewerTypeRequested,
+			ReviewDecision: enum.PullReqReviewDecisionPending,
+		}},
+		eventReviewers: []int64{alice.ID, bob.ID},
+	}.notify(t)
+
+	require.Equal(t, []int64{alice.ID, bob.ID}, mailedReviewerIDs(notifClient))
+}
+
+func TestNotifyUserGroupReviewerAdded_SkipsMemberWhoAlreadyReviewed(t *testing.T) {
+	t.Parallel()
+
+	author := &types.PrincipalInfo{ID: 1, DisplayName: "Author", Email: "author@example.com"}
+	aliceID := int64(2)
+	bob := &types.PrincipalInfo{ID: 3, DisplayName: "Bob", Email: "bob@example.com"}
+
+	notifClient := groupEmailFixture{
+		author:     author,
+		principals: []*types.PrincipalInfo{bob},
+		reviewers: []*types.PullReqReviewer{{
+			PrincipalID:    aliceID,
+			Type:           enum.PullReqReviewerTypeSelfAssigned,
+			ReviewDecision: enum.PullReqReviewDecisionApproved,
+		}},
+		eventReviewers: []int64{aliceID, bob.ID},
+	}.notify(t)
+
+	require.Equal(t, []int64{bob.ID}, mailedReviewerIDs(notifClient))
+	require.Len(t, notifClient.reviewersAddedCalls, 1)
+	require.Equal(t, "Bob", notifClient.reviewersAddedCalls[0].payload.ReviewerNames)
+}
+
+func TestNotifyUserGroupReviewerAdded_SkipsActorWhoIsInTheGroup(t *testing.T) {
+	t.Parallel()
+
+	author := &types.PrincipalInfo{ID: 1, DisplayName: "Author", Email: "author@example.com"}
+	actorID := int64(2)
+	bob := &types.PrincipalInfo{ID: 3, DisplayName: "Bob", Email: "bob@example.com"}
+
+	notifClient := groupEmailFixture{
+		author:         author,
+		principals:     []*types.PrincipalInfo{bob},
+		actorID:        actorID,
+		eventReviewers: []int64{actorID, bob.ID},
+	}.notify(t)
+
+	require.Equal(t, []int64{bob.ID}, mailedReviewerIDs(notifClient))
+}
+
+func TestNotifyUserGroupReviewerAdded_MailsDuplicateReviewerIDsOnce(t *testing.T) {
+	t.Parallel()
+
+	author := &types.PrincipalInfo{ID: 1, DisplayName: "Author", Email: "author@example.com"}
+	bob := &types.PrincipalInfo{ID: 3, DisplayName: "Bob", Email: "bob@example.com"}
+
+	notifClient := groupEmailFixture{
+		author:         author,
+		principals:     []*types.PrincipalInfo{bob},
+		eventReviewers: []int64{bob.ID, bob.ID},
+	}.notify(t)
+
+	require.Equal(t, []int64{bob.ID}, mailedReviewerIDs(notifClient))
+	require.Len(t, notifClient.reviewersAddedCalls, 1)
+	require.Equal(t, 1, notifClient.reviewersAddedCalls[0].payload.ReviewerCount)
+}
+
+func TestNotifyUserGroupReviewerAdded_SendsNothingWhenEveryoneIsFilteredOut(t *testing.T) {
+	t.Parallel()
+
+	author := &types.PrincipalInfo{ID: 1, DisplayName: "Author", Email: "author@example.com"}
+	aliceID := int64(2)
+
+	notifClient := groupEmailFixture{
+		author: author,
+		reviewers: []*types.PullReqReviewer{{
+			PrincipalID:    aliceID,
+			ReviewDecision: enum.PullReqReviewDecisionChangeReq,
+		}},
+		eventReviewers: []int64{author.ID, aliceID},
+	}.notify(t)
+
+	require.Empty(t, notifClient.reviewersAddedCalls)
+	require.Empty(t, notifClient.reviewerAddedCalls)
+}
+
+func TestProcessUserGroupReviewerAddedEvent_ReturnsErrorWhenReviewerListFails(t *testing.T) {
+	t.Parallel()
+
+	author := &types.PrincipalInfo{ID: 1, DisplayName: "Author", Email: "author@example.com"}
+
+	svc := &Service{
+		repoStore: &repoStoreStub{repo: &types.Repository{ID: 10, Path: "space/repo"}},
+		pullReqStore: &pullReqStoreStub{pr: &types.PullReq{
+			ID: 20, Number: 99, CreatedBy: author.ID, Title: "PR title",
+		}},
+		principalInfoCache:    &principalInfoCacheStub{byID: map[int64]*types.PrincipalInfo{author.ID: author}},
+		urlProvider:           &urlProviderStub{prURL: "https://example/pr/99"},
+		pullReqReviewersStore: &pullReqReviewerStoreStub{err: errors.New("boom")},
+	}
+
+	event := &events.Event[*pullreqevents.UserGroupReviewerAddedPayload]{
+		Payload: &pullreqevents.UserGroupReviewerAddedPayload{
+			Base:                 pullreqevents.Base{PullReqID: 20, TargetRepoID: 10},
+			UserGroupReviewerIDs: []int64{100},
+			ReviewerIDs:          []int64{2},
+		},
+	}
+
+	_, _, err := svc.processUserGroupReviewerAddedEvent(context.Background(), event)
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "failed to list pull request reviewers")
 }
 
 func TestNotifyUserGroupReviewerAdded_SetsGroupMemberReason(t *testing.T) {
@@ -458,8 +643,9 @@ func TestNotifyUserGroupReviewerAdded_SetsGroupMemberReason(t *testing.T) {
 						memberB.ID: memberB,
 					},
 				},
-				urlProvider:        &urlProviderStub{prURL: "https://example/pr/99"},
-				notificationClient: notifClient,
+				urlProvider:           &urlProviderStub{prURL: "https://example/pr/99"},
+				pullReqReviewersStore: &pullReqReviewerStoreStub{},
+				notificationClient:    notifClient,
 			}
 
 			event := &events.Event[*pullreqevents.UserGroupReviewerAddedPayload]{
@@ -479,4 +665,42 @@ func TestNotifyUserGroupReviewerAdded_SetsGroupMemberReason(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestNotifyUserGroupReviewerAdded_PassesGroupNamesToMemberEmail(t *testing.T) {
+	t.Parallel()
+
+	author := &types.PrincipalInfo{ID: 1, DisplayName: "Author", Email: "author@example.com"}
+	reviewerA := &types.PrincipalInfo{ID: 2, DisplayName: "Alice", Email: "alice@example.com"}
+	reviewerB := &types.PrincipalInfo{ID: 3, DisplayName: "Bob", Email: "bob@example.com"}
+
+	notifClient := &testNotificationClient{}
+	svc := &Service{
+		repoStore: &repoStoreStub{repo: &types.Repository{ID: 10, Path: "space/repo"}},
+		pullReqStore: &pullReqStoreStub{pr: &types.PullReq{
+			ID: 20, Number: 99, CreatedBy: author.ID, Title: "PR title",
+		}},
+		principalInfoCache: &principalInfoCacheStub{
+			byID: map[int64]*types.PrincipalInfo{
+				author.ID: author, reviewerA.ID: reviewerA, reviewerB.ID: reviewerB,
+			},
+		},
+		urlProvider:           &urlProviderStub{prURL: "https://example/pr/99"},
+		pullReqReviewersStore: &pullReqReviewerStoreStub{},
+		notificationClient:    notifClient,
+	}
+
+	event := &events.Event[*pullreqevents.UserGroupReviewerAddedPayload]{
+		Payload: &pullreqevents.UserGroupReviewerAddedPayload{
+			Base:                   pullreqevents.Base{PullReqID: 20, TargetRepoID: 10},
+			ReviewerIDs:            []int64{reviewerA.ID, reviewerB.ID},
+			GroupNamesByReviewerID: map[int64]string{reviewerA.ID: "frontend-owners, platform"},
+		},
+	}
+
+	require.NoError(t, svc.notifyUserGroupReviewerAdded(context.Background(), event))
+
+	require.Len(t, notifClient.reviewerAddedCalls, 2)
+	require.Equal(t, "frontend-owners, platform", notifClient.reviewerAddedCalls[0].payload.UserGroupNames)
+	require.Empty(t, notifClient.reviewerAddedCalls[1].payload.UserGroupNames)
 }

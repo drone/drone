@@ -127,6 +127,7 @@ func (c *Controller) UserGroupReviewerAdd(
 	// A standalone post-creation group add is always "requested".
 	c.reportUserGroupReviewerAdded(
 		ctx, &session.Principal, pr, []int64{userGroupReviewer.UserGroupID}, userIDs,
+		groupNamesForMembers(userIDs, userGroup),
 		enum.PullReqReviewerTypeRequested,
 	)
 
@@ -169,15 +170,17 @@ func (c *Controller) reportUserGroupReviewerAdded(
 	pr *types.PullReq,
 	userGroupReviewerIDs []int64,
 	reviewerIDs []int64,
+	groupNames map[int64]string,
 	reviewerType enum.PullReqReviewerType,
 ) {
 	c.eventReporter.UserGroupReviewerAdded(
 		ctx,
 		&events.UserGroupReviewerAddedPayload{
-			Base:                 eventBase(pr, principal),
-			UserGroupReviewerIDs: userGroupReviewerIDs,
-			ReviewerIDs:          reviewerIDs,
-			Type:                 reviewerType,
+			Base:                   eventBase(pr, principal),
+			UserGroupReviewerIDs:   userGroupReviewerIDs,
+			ReviewerIDs:            reviewerIDs,
+			GroupNamesByReviewerID: groupNames,
+			Type:                   reviewerType,
 		},
 	)
 }
@@ -189,4 +192,17 @@ func reviewersMap(reviewers []*types.PullReqReviewer) map[int64]*types.PullReqRe
 	}
 
 	return reviewersMap
+}
+
+// groupNamesForMembers maps every member to the single group they were added through.
+func groupNamesForMembers(memberIDs []int64, userGroup *types.UserGroup) map[int64]string {
+	name := userGroup.Name
+	if name == "" {
+		name = userGroup.Identifier
+	}
+	names := make(map[int64]string, len(memberIDs))
+	for _, id := range memberIDs {
+		names[id] = name
+	}
+	return names
 }

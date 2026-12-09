@@ -8,11 +8,11 @@
   {{if .IsReReview}}
     A review was re-requested from <b>@{{.Reviewer.DisplayName}}</b> for the Pull request: <b>#{{.Base.PullReq.Number}}:{{.Base.PullReq.Title}}</b>
   {{else if eq .Reason "usergroup_code_owners"}}
-    <b>@{{.Reviewer.DisplayName}}</b> was added as a reviewer as a member of a code owner group for the Pull request: <b>#{{.Base.PullReq.Number}}:{{.Base.PullReq.Title}}</b>
+    <b>@{{.Reviewer.DisplayName}}</b> was added as a reviewer as a member of a code owner group{{with .UserGroupNames}} (<b>{{.}}</b>){{end}} for the Pull request: <b>#{{.Base.PullReq.Number}}:{{.Base.PullReq.Title}}</b>
   {{else if eq .Reason "usergroup_default"}}
-    <b>@{{.Reviewer.DisplayName}}</b> was added as a reviewer as a member of a default reviewer group for the Pull request: <b>#{{.Base.PullReq.Number}}:{{.Base.PullReq.Title}}</b>
+    <b>@{{.Reviewer.DisplayName}}</b> was added as a reviewer as a member of a default reviewer group{{with .UserGroupNames}} (<b>{{.}}</b>){{end}} for the Pull request: <b>#{{.Base.PullReq.Number}}:{{.Base.PullReq.Title}}</b>
   {{else if eq .Reason "usergroup_requested"}}
-    <b>@{{.Reviewer.DisplayName}}</b> was added as a reviewer as a member of a reviewer group for the Pull request: <b>#{{.Base.PullReq.Number}}:{{.Base.PullReq.Title}}</b>
+    <b>@{{.Reviewer.DisplayName}}</b> was added as a reviewer as a member of a reviewer group{{with .UserGroupNames}} (<b>{{.}}</b>){{end}} for the Pull request: <b>#{{.Base.PullReq.Number}}:{{.Base.PullReq.Title}}</b>
   {{else if eq .Reason "code_owners"}}
     <b>@{{.Reviewer.DisplayName}}</b> was added as a code owner reviewer (CODEOWNERS) for the Pull request: <b>#{{.Base.PullReq.Number}}:{{.Base.PullReq.Title}}</b>
   {{else if eq .Reason "default"}}

@@ -77,6 +77,8 @@ type ReviewerAddedPayload struct {
 	Reviewer *types.PrincipalInfo
 	// Reason is how the reviewer was added, incl. via-group; empty = generic.
 	Reason ReviewerAddedReason
+	// UserGroupNames is the comma-joined names of the groups the reviewer was added through; empty if unknown.
+	UserGroupNames string
 	// IsReReview means review was re-requested from a reviewer who had already submitted one.
 	// The email then says so, whatever the Reason is.
 	IsReReview bool
