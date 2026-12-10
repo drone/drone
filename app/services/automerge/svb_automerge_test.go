@@ -15,6 +15,7 @@
 package automerge
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"testing"
@@ -32,6 +33,7 @@ import (
 	"github.com/harness/gitness/types"
 	"github.com/harness/gitness/types/enum"
 
+	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/require"
 )
 
@@ -380,19 +382,35 @@ func TestSvbForEveryOpenPullReqWithSourceSHA(t *testing.T) {
 	ps := &svbPullReqStore{list: []*types.PullReq{{Number: 1}, {Number: 2}, {Number: 3}}}
 	svc := &Service{pullreqStore: ps}
 
+	// Capture logs at debug level so the per-outcome log levels can be asserted.
+	var logBuf bytes.Buffer
+	logCtx := zerolog.New(&logBuf).Level(zerolog.DebugLevel).WithContext(ctx)
+
 	var seen []int64
-	err := svc.forEveryOpenPullReqWithSourceSHA(ctx, 1, sha.Must("1111111111111111111111111111111111111111"),
+	err := svc.forEveryOpenPullReqWithSourceSHA(logCtx, 1, sha.Must("1111111111111111111111111111111111111111"),
 		func(pr *types.PullReq) error {
 			seen = append(seen, pr.Number)
-			if pr.Number == 2 {
-				return errSvbBoom // a failing callback does not stop the iteration
+			switch pr.Number {
+			case 2:
+				return errSvbBoom // a real failure does not stop the iteration and stays at error level
+			case 3:
+				// an expected, rule-driven outcome must not be logged at error level
+				return events.NewDiscardEventError(ErrRuleViolation)
+			default:
+				return nil
 			}
-			return nil
 		})
 	require.NoError(t, err)
 	require.Equal(t, []int64{1, 2, 3}, seen)
 	require.Equal(t, enum.PullReqStateOpen, ps.filter.States[0])
 	require.False(t, *ps.filter.IsDraft)
+
+	logs := logBuf.String()
+	// The real failure is logged at error level; the rule violation is discarded silently
+	// (autoMerge already logged it) and never reaches the error-level message.
+	require.Contains(t, logs, `"level":"error"`)
+	require.Contains(t, logs, "failed to process pull req")
+	require.NotContains(t, logs, "discarding requested")
 
 	ps.listErr = errSvbBoom
 	err = svc.forEveryOpenPullReqWithSourceSHA(ctx, 1, sha.SHA{}, nil)

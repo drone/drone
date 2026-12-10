@@ -53,3 +53,9 @@ func (e *discardEventError) Is(target error) bool {
 	// NOTE: it's an internal event and we only ever check with the singleton instance
 	return errors.Is(target, errDiscardEvent)
 }
+
+// IsDiscardEventError reports whether err (or anything it wraps) is a discard-event error:
+// an expected outcome a handler deliberately dropped, not a server fault.
+func IsDiscardEventError(err error) bool {
+	return errors.Is(err, errDiscardEvent)
+}

@@ -480,6 +480,11 @@ func (s *Service) forEveryOpenPR(ctx context.Context,
 
 	for _, pr := range pullreqList {
 		if err = fn(pr); err != nil {
+			// Discarded events (e.g. stale SHA, missing source repo) are expected, not server faults.
+			if events.IsDiscardEventError(err) {
+				log.Ctx(ctx).Debug().Err(err).Msg("skipped pull req during branch update processing")
+				continue
+			}
 			log.Ctx(ctx).Err(err).
 				Str("error_status", string(errors.AsStatus(err))).
 				Msg("failed to process pull req")

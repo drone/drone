@@ -126,6 +126,11 @@ func (s *Service) forEveryOpenPullReqWithSourceSHA(
 
 	for _, pr := range pullreqList {
 		if err = fn(pr); err != nil {
+			// Discarded events (rule violation, conflict, not eligible) are expected outcomes that
+			// autoMerge already logged; only real failures are errors here.
+			if events.IsDiscardEventError(err) {
+				continue
+			}
 			log.Ctx(ctx).Err(err).Msg("failed to process pull req")
 		}
 	}

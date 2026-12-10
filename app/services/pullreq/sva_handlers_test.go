@@ -15,6 +15,7 @@
 package pullreq
 
 import (
+	"bytes"
 	"context"
 	"sync"
 	"testing"
@@ -33,6 +34,7 @@ import (
 	"github.com/harness/gitness/types"
 	"github.com/harness/gitness/types/enum"
 
+	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/require"
 )
 
@@ -516,6 +518,31 @@ func TestSvaForEveryOpenPR(t *testing.T) {
 		require.Equal(t, int64(7), gotFilter.SourceRepoID)
 		require.Equal(t, "feature", gotFilter.SourceBranch)
 		require.Equal(t, []enum.PullReqState{enum.PullReqStateOpen}, gotFilter.States)
+	})
+
+	t.Run("logs discarded outcomes at debug and real failures at error", func(t *testing.T) {
+		t.Parallel()
+
+		prs := &svaPullReqStore{list: func(context.Context, *types.PullReqFilter) ([]*types.PullReq, error) {
+			return []*types.PullReq{{Number: 1}, {Number: 2}}, nil
+		}}
+		svc := &Service{pullreqStore: prs}
+
+		var logBuf bytes.Buffer
+		ctx := zerolog.New(&logBuf).Level(zerolog.DebugLevel).WithContext(context.Background())
+
+		svc.forEveryOpenPR(ctx, 7, "refs/heads/feature", func(pr *types.PullReq) error {
+			if pr.Number == 1 {
+				return errSvaBoom // real failure stays at error level
+			}
+			return events.NewDiscardEventError(errSvaBoom) // expected outcome drops to debug
+		})
+
+		logs := logBuf.String()
+		require.Contains(t, logs, `"level":"error"`)
+		require.Contains(t, logs, "failed to process pull req")
+		require.Contains(t, logs, `"level":"debug"`)
+		require.Contains(t, logs, "skipped pull req during branch update processing")
 	})
 
 	t.Run("invalid ref does not query the store", func(t *testing.T) {

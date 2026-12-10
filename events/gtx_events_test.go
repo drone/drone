@@ -17,6 +17,7 @@ package events
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -618,6 +619,13 @@ func TestGtxDiscardEventError(t *testing.T) {
 
 	t.Run("other errors are not discard errors", func(t *testing.T) {
 		assert.False(t, errors.Is(inner, errDiscardEvent))
+	})
+
+	t.Run("IsDiscardEventError", func(t *testing.T) {
+		assert.True(t, IsDiscardEventError(NewDiscardEventError(inner)))
+		assert.True(t, IsDiscardEventError(fmt.Errorf("wrapped: %w", NewDiscardEventError(inner))))
+		assert.False(t, IsDiscardEventError(inner))
+		assert.False(t, IsDiscardEventError(nil))
 	})
 }
 
