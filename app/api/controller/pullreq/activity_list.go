@@ -16,9 +16,11 @@ package pullreq
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/harness/gitness/app/auth"
+	"github.com/harness/gitness/store"
 	"github.com/harness/gitness/types"
 	"github.com/harness/gitness/types/enum"
 )
@@ -96,7 +98,7 @@ func (c *Controller) ActivityList(
 		}
 		if act.Metadata.Mentions != nil && act.Metadata.Mentions.UserGroupIDs != nil {
 			groups, err := c.userGroupStore.Map(ctx, act.Metadata.Mentions.UserGroupIDs)
-			if err != nil {
+			if err != nil && !errors.Is(err, store.ErrResourceNotFound) {
 				return nil, fmt.Errorf("failed to fetch activity mentions from userGroupStore: %w", err)
 			}
 			groupInfoMentions := make(map[int64]*types.UserGroupInfo, len(groups))

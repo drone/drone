@@ -89,8 +89,8 @@ func (c *Controller) CommentUpdate(
 	// generate all metadata updates
 	var metadataUpdates []types.PullReqActivityMetadataUpdate
 
-	metadataUpdates, principalInfos, err := c.appendMetadataUpdateForMentions(
-		ctx, metadataUpdates, in.Text,
+	metadataUpdates, principalInfos, groupInfos, err := c.appendMetadataUpdateForMentions(
+		ctx, repo.ParentID, metadataUpdates, in.Text,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("failed to update metadata for mentions: %w", err)
@@ -119,6 +119,7 @@ func (c *Controller) CommentUpdate(
 
 	// Populate activity mentions (used only for response purposes).
 	act.Mentions = principalInfos
+	act.GroupMentions = groupInfos
 
 	c.sseStreamer.Publish(ctx, repo.ParentID, enum.SSETypePullReqUpdated, pr)
 

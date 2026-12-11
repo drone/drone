@@ -97,6 +97,7 @@ type Service struct {
 	pullReqReviewersStore  store.PullReqReviewerStore
 	pullReqWatcherStore    store.PullReqWatcherStore
 	userGroupReviewerStore store.UserGroupReviewerStore
+	userGroupStore         store.UserGroupStore
 	userGroupService       usergroup.Service
 	pullReqActivityStore   store.PullReqActivityStore
 	spacePathStore         store.SpacePathStore
@@ -115,6 +116,7 @@ func NewService(
 	pullReqReviewersStore store.PullReqReviewerStore,
 	pullReqWatcherStore store.PullReqWatcherStore,
 	userGroupReviewerStore store.UserGroupReviewerStore,
+	userGroupStore store.UserGroupStore,
 	userGroupService usergroup.Service,
 	pullReqActivityStore store.PullReqActivityStore,
 	spacePathStore store.SpacePathStore,
@@ -131,6 +133,7 @@ func NewService(
 		pullReqReviewersStore:  pullReqReviewersStore,
 		pullReqWatcherStore:    pullReqWatcherStore,
 		userGroupReviewerStore: userGroupReviewerStore,
+		userGroupStore:         userGroupStore,
 		userGroupService:       userGroupService,
 		pullReqActivityStore:   pullReqActivityStore,
 		spacePathStore:         spacePathStore,

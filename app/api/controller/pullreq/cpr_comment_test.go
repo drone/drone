@@ -15,6 +15,7 @@
 package pullreq
 
 import (
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -125,6 +126,52 @@ func TestCprCommentCreate(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, 1, stored.CommentCount)
 		require.Equal(t, 1, stored.UnresolvedCount)
+	})
+
+	t.Run("top level comment with user group mention", func(t *testing.T) {
+		group := &types.UserGroup{Identifier: "cpr_group", Name: "CPR Group"}
+		require.NoError(t, e.ctrl.userGroupStore.Create(e.ctx, e.space.ID, group))
+		require.NotZero(t, group.ID)
+
+		act, err := e.ctrl.CommentCreate(e.ctx, session, e.repoRef(), pr.Number,
+			&CommentCreateInput{Text: fmt.Sprintf("ping @[ug:%d] please", group.ID)}, nil)
+		require.NoError(t, err)
+		require.Contains(t, act.GroupMentions, group.ID)
+		require.Equal(t, "CPR Group", act.GroupMentions[group.ID].Name)
+
+		stored, err := e.activityStore.Find(e.ctx, act.ID)
+		require.NoError(t, err)
+		require.NotNil(t, stored.Metadata)
+		require.NotNil(t, stored.Metadata.Mentions)
+		require.Contains(t, stored.Metadata.Mentions.UserGroupIDs, group.ID)
+	})
+
+	t.Run("user group mention outside repo hierarchy is ignored", func(t *testing.T) {
+		// a group that lives in an unrelated space must not be resolvable by id.
+		otherSpace := &types.Space{Identifier: "cpr_other_space", CreatedBy: e.author.ID}
+		require.NoError(t, e.ctrl.spaceStore.Create(e.ctx, otherSpace))
+		outside := &types.UserGroup{Identifier: "cpr_outside_group", Name: "Outside Group"}
+		require.NoError(t, e.ctrl.userGroupStore.Create(e.ctx, otherSpace.ID, outside))
+		require.NotZero(t, outside.ID)
+
+		act, err := e.ctrl.CommentCreate(e.ctx, session, e.repoRef(), pr.Number,
+			&CommentCreateInput{Text: fmt.Sprintf("ping @[ug:%d] please", outside.ID)}, nil)
+		require.NoError(t, err)
+		require.NotContains(t, act.GroupMentions, outside.ID)
+
+		stored, err := e.activityStore.Find(e.ctx, act.ID)
+		require.NoError(t, err)
+		if stored.Metadata != nil && stored.Metadata.Mentions != nil {
+			require.NotContains(t, stored.Metadata.Mentions.UserGroupIDs, outside.ID)
+		}
+	})
+
+	t.Run("unknown user group mention does not fail the comment", func(t *testing.T) {
+		// text that merely looks like a mention must not abort comment creation.
+		act, err := e.ctrl.CommentCreate(e.ctx, session, e.repoRef(), pr.Number,
+			&CommentCreateInput{Text: "ping @[ug:999999] please"}, nil)
+		require.NoError(t, err)
+		require.Empty(t, act.GroupMentions)
 	})
 
 	t.Run("reply", func(t *testing.T) {

@@ -74,7 +74,7 @@ func TestSv5xNewService(t *testing.T) {
 
 	consumer := &sv5xConsumer{}
 	svc, err := NewService(
-		ctx, cfg, nil, sv5xFactory(t, consumer, nil), nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
+		ctx, cfg, nil, sv5xFactory(t, consumer, nil), nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 	)
 	require.NoError(t, err)
 	require.NotNil(t, svc)
@@ -82,7 +82,7 @@ func TestSv5xNewService(t *testing.T) {
 	require.Equal(t, 9, consumer.registered, "created, reviewers, comments, branch, review and 3 state events")
 
 	_, err = NewService(
-		ctx, cfg, nil, sv5xFactory(t, nil, errSv5xBoom), nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
+		ctx, cfg, nil, sv5xFactory(t, nil, errSv5xBoom), nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 	)
 	require.ErrorIs(t, err, errSv5xBoom)
 	require.ErrorContains(t, err, eventReaderGroupName)

@@ -345,6 +345,7 @@ func cprSetup(t *testing.T) *cprEnv {
 		reviewerSuggestionStore: database.NewPullReqReviewerSuggestionStore(db),
 		watcherStore:            e.watcherStore,
 		repoStore:               repoStore,
+		spaceStore:              spaceStore,
 		principalStore:          principalStore,
 		principalInfoCache:      principalInfoCache,
 		fileViewStore:           e.fileViewStore,

@@ -139,8 +139,8 @@ func (c *Controller) CommentCreate(
 	// generate all metadata updates
 	var metadataUpdates []types.PullReqActivityMetadataUpdate
 
-	metadataUpdates, principalInfos, err := c.appendMetadataUpdateForMentions(
-		ctx, metadataUpdates, in.Text)
+	metadataUpdates, principalInfos, groupInfos, err := c.appendMetadataUpdateForMentions(
+		ctx, repo.ParentID, metadataUpdates, in.Text)
 	if err != nil {
 		return nil, fmt.Errorf("failed to update metadata for mentions: %w", err)
 	}
@@ -219,6 +219,7 @@ func (c *Controller) CommentCreate(
 
 	// Populate activity mentions (used only for response purposes).
 	act.Mentions = principalInfos
+	act.GroupMentions = groupInfos
 
 	if in.IsCodeComment() {
 		// Migrate the comment if necessary... Note: we still need to return the code comment as is.
@@ -478,19 +479,33 @@ func appendMetadataUpdateForSuggestions(
 
 func (c *Controller) appendMetadataUpdateForMentions(
 	ctx context.Context,
+	spaceID int64,
 	updates []types.PullReqActivityMetadataUpdate,
 	comment string,
-) ([]types.PullReqActivityMetadataUpdate, map[int64]*types.PrincipalInfo, error) {
+) (
+	[]types.PullReqActivityMetadataUpdate,
+	map[int64]*types.PrincipalInfo,
+	map[int64]*types.UserGroupInfo,
+	error,
+) {
 	principalInfos, err := c.processMentions(ctx, comment)
 	if err != nil {
-		return nil, map[int64]*types.PrincipalInfo{}, err
+		return nil, nil, nil, err
 	}
 
-	ids := make([]int64, len(principalInfos))
-	i := 0
+	groupInfos, err := c.processGroupMentions(ctx, spaceID, comment)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+
+	ids := make([]int64, 0, len(principalInfos))
 	for id := range principalInfos {
-		ids[i] = id
-		i++
+		ids = append(ids, id)
+	}
+
+	groupIDs := make([]int64, 0, len(groupInfos))
+	for id := range groupInfos {
+		groupIDs = append(groupIDs, id)
 	}
 
 	return append(
@@ -498,6 +513,7 @@ func (c *Controller) appendMetadataUpdateForMentions(
 		types.WithPullReqActivityMentionsMetadataUpdate(
 			func(m *types.PullReqActivityMentionsMetadata) {
 				m.IDs = ids
+				m.UserGroupIDs = groupIDs
 			}),
-	), principalInfos, nil
+	), principalInfos, groupInfos, nil
 }

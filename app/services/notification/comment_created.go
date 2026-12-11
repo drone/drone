@@ -23,6 +23,7 @@ import (
 
 	pullreqevents "github.com/harness/gitness/app/events/pullreq"
 	"github.com/harness/gitness/events"
+	"github.com/harness/gitness/store"
 	"github.com/harness/gitness/types"
 	gitnessenum "github.com/harness/gitness/types/enum"
 
@@ -153,6 +154,25 @@ func (s *Service) processCommentCreatedEvent(
 		)
 	}
 
+	// process group mentions: resolve group members (users only) to notify them and replace
+	// the group tokens in the email body with the group names.
+	groupInfos, groupMembers, err := s.processGroupMentions(ctx, activity.Metadata, seen)
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	for id, group := range groupInfos {
+		name := group.Name
+		if name == "" {
+			name = group.Identifier
+		}
+		payload.Text = strings.ReplaceAll(
+			payload.Text, "@[ug:"+strconv.FormatInt(id, 10)+"]", name,
+		)
+	}
+	for id, member := range groupMembers {
+		mentionsMap[id] = member
+	}
+
 	// process participants
 	participants, err = s.processParticipants(
 		ctx, event.Payload.IsReply, seen, event.Payload.PullReqID, activity.Order)
@@ -210,6 +230,61 @@ func (s *Service) processMentions(
 	deleteNonUserPrincipals(mentions)
 
 	return mentions, nil
+}
+
+// processGroupMentions resolves mentioned user groups to their info (for rendering the group
+// name in the email body) and to their member principals (users only), deduplicated against
+// the seen set so a member is never notified twice.
+func (s *Service) processGroupMentions(
+	ctx context.Context,
+	metadata *types.PullReqActivityMetadata,
+	seen map[int64]bool,
+) (map[int64]*types.UserGroupInfo, map[int64]*types.PrincipalInfo, error) {
+	emptyGroups := map[int64]*types.UserGroupInfo{}
+	emptyMembers := map[int64]*types.PrincipalInfo{}
+	if metadata == nil || metadata.Mentions == nil || len(metadata.Mentions.UserGroupIDs) == 0 {
+		return emptyGroups, emptyMembers, nil
+	}
+
+	groups, err := s.userGroupStore.Map(ctx, metadata.Mentions.UserGroupIDs)
+	if err != nil {
+		// groups deleted since the comment was written are simply skipped, not an error.
+		if errors.Is(err, store.ErrResourceNotFound) {
+			return emptyGroups, emptyMembers, nil
+		}
+		return nil, nil, fmt.Errorf("failed to fetch mentioned user groups from userGroupStore: %w", err)
+	}
+	groupInfos := make(map[int64]*types.UserGroupInfo, len(groups))
+	for id, g := range groups {
+		if g != nil {
+			groupInfos[id] = g.ToUserGroupInfo()
+		}
+	}
+
+	memberIDs, err := s.userGroupService.ListUserIDsByGroupIDs(ctx, metadata.Mentions.UserGroupIDs)
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to resolve members of mentioned user groups: %w", err)
+	}
+
+	var ids []int64
+	for _, id := range memberIDs {
+		if !seen[id] {
+			ids = append(ids, id)
+			seen[id] = true
+		}
+	}
+	if len(ids) == 0 {
+		return groupInfos, emptyMembers, nil
+	}
+
+	members, err := s.principalInfoCache.Map(ctx, ids)
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to fetch user group members from principalInfoCache: %w", err)
+	}
+
+	deleteNonUserPrincipals(members)
+
+	return groupInfos, members, nil
 }
 
 func (s *Service) processParticipants(
