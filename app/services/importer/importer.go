@@ -171,6 +171,9 @@ func (r *Importer) Import(ctx context.Context, input Input) error {
 		return fmt.Errorf("failed to find repo by id: %w", err)
 	}
 
+	// The job runs on a different thread, so copy the context to pass the request account.
+	ctx = EnrichRepoContext(ctx, repo.Path)
+
 	if repo.State != enum.RepoStateGitImport {
 		return errors.InvalidArgumentf("repository %s is not being imported", repo.Identifier)
 	}

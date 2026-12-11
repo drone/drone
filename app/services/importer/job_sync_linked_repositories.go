@@ -155,13 +155,16 @@ func (r *JobSyncLinkedRepositories) Handle(
 			continue
 		}
 
+		// The job runs on a different thread, so copy the context to pass the request account.
+		repoCtx := EnrichRepoContext(ctx, repo.Path)
+
 		connector := ConnectorDef{
 			Path:           linkedRepo.ConnectorPath,
 			Identifier:     linkedRepo.ConnectorIdentifier,
 			RepoIdentifier: linkedRepo.ConnectorRepo,
 		}
 
-		accessInfo, err := r.connectorService.GetAccessInfo(ctx, connector)
+		accessInfo, err := r.connectorService.GetAccessInfo(repoCtx, connector)
 		if err != nil {
 			log.Warn().Err(err).Msg("failed to access info from connector")
 			continue
@@ -173,12 +176,12 @@ func (r *JobSyncLinkedRepositories) Handle(
 			continue
 		}
 
-		writeParams, err := r.createRPCWriteParams(ctx, systemPrincipal, repo.ID, repo.GitUID)
+		writeParams, err := r.createRPCWriteParams(repoCtx, systemPrincipal, repo.ID, repo.GitUID)
 		if err != nil {
 			return "", fmt.Errorf("failed to create rpc write params: %w", err)
 		}
 
-		_, err = r.git.SyncRepository(ctx, &git.SyncRepositoryParams{
+		_, err = r.git.SyncRepository(repoCtx, &git.SyncRepositoryParams{
 			WriteParams:       writeParams,
 			Source:            cloneURLWithAuth,
 			CreateIfNotExists: false,

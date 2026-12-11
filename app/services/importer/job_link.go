@@ -164,6 +164,9 @@ func (r *JobRepositoryLink) Handle(ctx context.Context, data string, _ job.Progr
 		return "", fmt.Errorf("failed to find repo by id: %w", err)
 	}
 
+	// The job runs on a different thread, so copy the context to pass the request account.
+	ctx = EnrichRepoContext(ctx, repo.Path)
+
 	linkedRepo, err := r.linkedRepoStore.Find(ctx, repo.ID)
 	if err != nil {
 		return "", fmt.Errorf("failed to find linked repo by repo id: %w", err)

@@ -158,6 +158,9 @@ func (r *JobReferenceSync) Handle(ctx context.Context, data string, _ job.Progre
 		return "", fmt.Errorf("failed to find target repo by id: %w", err)
 	}
 
+	// The job runs on a different thread, so copy the context to pass the request account.
+	ctx = EnrichRepoContext(ctx, repoTarget.Path)
+
 	writeParams, err := r.createRPCWriteParams(ctx, systemPrincipal, repoTarget.ID, repoTarget.GitUID)
 	if err != nil {
 		return "", fmt.Errorf("failed to create rpc write params: %w", err)
