@@ -34,6 +34,7 @@ type TTLCache[K comparable, V any] struct {
 	mx        sync.RWMutex
 	cache     map[K]cacheEntry[V]
 	purgeStop chan struct{}
+	stopOnce  sync.Once
 	getter    Getter[K, V]
 	loadMx    sync.Mutex
 	loading   map[K]*lookup[V]
@@ -122,7 +123,7 @@ func (c *TTLCache[K, V]) purger() {
 
 // Stop stops the internal purger of stale elements.
 func (c *TTLCache[K, V]) Stop() {
-	close(c.purgeStop)
+	c.stopOnce.Do(func() { close(c.purgeStop) })
 }
 
 // Stats returns number of cache hits and misses and can be used to monitor the cache efficiency.
